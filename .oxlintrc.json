@@ -1,6 +1,7 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["react", "typescript", "unicorn", "oxc", "jsx-a11y", "vitest", "promise", "node"],
+  "jsPlugins": ["./scripts/lint/edgekit-plugin.mjs"],
   "categories": {
     "correctness": "warn"
   },
@@ -51,6 +52,50 @@
     ]
   },
   "overrides": [
+    {
+      "files": ["apps/api/src/**/*.ts"],
+      "rules": {
+        "edgekit/no-role-comparison": "error",
+        "edgekit/no-raw-sql-interpolation": "error"
+      }
+    },
+    {
+      "files": ["packages/*/src/**/*.ts"],
+      "rules": {
+        "edgekit/no-raw-sql-interpolation": "error"
+      }
+    },
+    {
+      // Outbound HTTP from the server goes through webhook dispatch, edge functions,
+      // or the runtime entrypoint. Everything else must validate the destination first.
+      "files": ["apps/api/src/server/**/*.ts"],
+      "excludeFiles": [
+        "apps/api/src/server/routes/webhook.routes.ts",
+        "apps/api/src/server/routes/functions.routes.ts",
+        "apps/api/src/server/routes/realtime.routes.ts",
+        "apps/api/src/server/realtime/**"
+      ],
+      "rules": {
+        "no-restricted-globals": [
+          "error",
+          {
+            "name": "fetch",
+            "message": "Only webhook dispatch and edge functions may call fetch directly. Move outbound HTTP into a dedicated egress module that validates the destination."
+          }
+        ],
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              { "name": "node:http", "allowTypeImports": true, "message": "Use the egress module for outbound HTTP." },
+              { "name": "node:https", "allowTypeImports": true, "message": "Use the egress module for outbound HTTP." },
+              { "name": "undici", "allowTypeImports": true, "message": "Use the egress module for outbound HTTP." },
+              { "name": "cloudflare:sockets", "allowTypeImports": true, "message": "Use the egress module for outbound HTTP." }
+            ]
+          }
+        ]
+      }
+    },
     {
       "files": ["**/src/components/ui/**"],
       "rules": {

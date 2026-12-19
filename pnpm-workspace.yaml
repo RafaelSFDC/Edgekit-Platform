@@ -3,8 +3,42 @@ packages:
   - 'packages/*'
   - 'examples/*'
 
+# Supply-chain hardening. New versions wait a day before resolving, build
+# scripts run only for the packages listed below, and dependency changes are
+# verified before any script runs.
+minimumReleaseAge: 1440
+trustPolicy: no-downgrade
+# Reviewed exceptions: old pinned transitive versions whose publish method
+# changed upstream. Both are utilities already locked by the manifest.
+trustPolicyExclude:
+  - 'semver@6.3.1'
+  - 'undici-types@6.21.0'
+strictDepBuilds: true
+dangerouslyAllowAllBuilds: false
+blockExoticSubdeps: true
+verifyStoreIntegrity: true
+strictStorePkgContentCheck: true
+verifyDepsBeforeRun: error
+fetchTimeout: 300000
+
 allowBuilds:
   better-sqlite3: true
   esbuild: true
   sharp: true
   workerd: true
+
+# Shared dependency ranges. Bump a version here, not in each workspace.
+catalog:
+  '@tailwindcss/vite': ^4.0.0
+  '@types/react': ^19.0.0
+  '@types/react-dom': ^19.0.0
+  '@vitejs/plugin-react': 6.1.2
+  better-sqlite3: ^12.8.0
+  drizzle-orm: ^0.45.1
+  lucide-react: ^1.63.0
+  react: ^19.0.0
+  react-dom: ^19.0.0
+  tailwindcss: ^4.0.0
+  typescript: ^7.0.2
+  vite: 8.3.5
+  vitest: ^4.1.11

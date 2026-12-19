@@ -1,0 +1,32 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "workspaces": {
+    ".": {
+      "entry": ["scripts/**/*.ts", "tests/**/*.ts", "functions/**/*.ts"],
+      "project": ["scripts/**/*.ts", "tests/**/*.ts", "functions/**/*.ts"]
+    },
+    "apps/api": {
+      "entry": ["test/**/*.ts"],
+      "project": ["src/**/*.ts", "test/**/*.ts"]
+    },
+    "apps/web": {
+      "entry": ["src/main.tsx", "test/**/*.ts"],
+      "project": ["src/**/*.{ts,tsx}", "test/**/*.ts"]
+    },
+    "packages/client": {
+      "entry": ["test/**/*.ts"],
+      "project": ["src/**/*.ts", "test/**/*.ts"]
+    },
+    "examples/demo-app": {
+      "entry": ["src/main.tsx", "test/**/*.ts"],
+      "project": ["src/**/*.{ts,tsx}", "test/**/*.ts"]
+    }
+  },
+  "ignore": [
+    "apps/web/src/components/ui/**",
+    "apps/web/src/hooks/api/mutation-helpers.ts",
+    "examples/demo-app/src/components/AuthCard.tsx",
+    "examples/demo-app/src/components/DatabaseDemo.tsx"
+  ],
+  "ignoreExportsUsedInFile": true
+}
