@@ -230,23 +230,22 @@ storageRoutes.post('/:bucket/signed-url', requireAuth(), async (c) => {
     )
   }
 
-  const requestedAction = action === 'write' ? 'write' : 'read'
-  if (action && action !== 'read' && action !== 'write') {
+  // Apenas URLs assinadas de leitura são aceitas no download; não existe endpoint
+  // que consuma uma URL assinada de escrita.
+  if (action && action !== 'read') {
     return c.json(
-      { success: false, error: { code: 'INVALID_ACTION', message: 'Ação deve ser "read" ou "write".' } },
+      {
+        success: false,
+        error: { code: 'INVALID_ACTION', message: 'Apenas URLs assinadas de leitura ("read") são suportadas.' },
+      },
       400,
     )
   }
 
   const config = await loadBucketConfig(bucket)
   const caller = getRequestCaller(c)
-  const isAllowed =
-    requestedAction === 'write'
-      ? canWriteObject(config, objectMeta, caller)
-      : canReadObject(config, objectMeta, caller)
-
-  if (!isAllowed) {
-    return forbiddenBucket(c, requestedAction === 'write' ? 'write' : 'read')
+  if (!canReadObject(config, objectMeta, caller)) {
+    return forbiddenBucket(c, 'read')
   }
 
   const requestedTtl = Number(expiresInSeconds)
@@ -257,7 +256,7 @@ storageRoutes.post('/:bucket/signed-url', requireAuth(), async (c) => {
   const signed = await createSignedStorageUrl({
     bucket,
     key,
-    action: requestedAction,
+    action: 'read',
     expiresInSeconds: ttl,
   })
 

@@ -21,7 +21,7 @@ export interface StorageObjectMetadata {
 export interface SignedUrlOptions {
   bucket: string
   key: string
-  action?: 'read' | 'write'
+  action?: 'read'
   expiresInSeconds?: number
 }
 

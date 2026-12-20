@@ -935,6 +935,16 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       expect(json.error.code).toBe('FILE_NOT_FOUND')
     })
 
+    it('POST /api/v1/storage/:bucket/signed-url rejeita action "write" (400)', async () => {
+      const res = await app.request(`/api/v1/storage/${createdBucketName}/signed-url`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({ key: uploadedFileKey, action: 'write' }),
+      })
+      expect(res.status).toBe(400)
+      expect((await res.json() as any).error.code).toBe('INVALID_ACTION')
+    })
+
     it('GET /api/v1/storage/:bucket/file/* sem autenticação bloqueia acesso a arquivo privado (HTTP 403)', async () => {
       const res = await app.request(`/api/v1/storage/${createdBucketName}/file/${uploadedFileKey}`)
       expect(res.status).toBe(403)
