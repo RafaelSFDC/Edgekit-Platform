@@ -176,14 +176,10 @@ export async function getDatabaseRuntime(): Promise<DatabaseRuntime> {
       }
     }
 
-    try {
-      if (existsSync(migrationsFolder)) {
-        migrate(sqliteDb as any, {
-          migrationsFolder,
-        })
-      }
-    } catch {
-      // Já migrado
+    if (existsSync(migrationsFolder)) {
+      migrate(sqliteDb as any, {
+        migrationsFolder,
+      })
     }
   }
 

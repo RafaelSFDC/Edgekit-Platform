@@ -1,0 +1,1 @@
+CREATE INDEX `idx_ek_rate_limits_window_start` ON `_ek_rate_limits` (`window_start`);

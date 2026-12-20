@@ -138,6 +138,16 @@ export const ekSettings = sqliteTable('_ek_settings', {
   updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull(),
 })
 
+export const ekRateLimits = sqliteTable(
+  '_ek_rate_limits',
+  {
+    key: text('key').primaryKey(), // ex: 'admin-login:ip:203.0.113.10'
+    windowStart: integer('window_start').notNull(), // epoch ms do início da janela
+    count: integer('count').notNull().default(0),
+  },
+  (table) => [index('idx_ek_rate_limits_window_start').on(table.windowStart)],
+)
+
 // =========================================================================
 // 2. APP USERS & AUTHENTICATION TABLES (Better Auth)
 // Isoladas exclusivamente para os usuários finais das aplicações do desenvolvedor

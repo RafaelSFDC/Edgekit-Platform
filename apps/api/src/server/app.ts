@@ -7,6 +7,7 @@ import type { AppEnv } from './types'
 import { checkIpAccess, resolveCorsOrigin } from './auth/security'
 import { authContextMiddleware } from './auth/middleware'
 import { cachePrivacyMiddleware } from './middleware/cache-privacy'
+import { rateLimit } from './middleware/rate-limit'
 import { authRoutes } from './routes/auth.routes'
 import { dbRoutes } from './routes/db.routes'
 import { storageRoutes } from './routes/storage.routes'
@@ -27,7 +28,7 @@ app.use(
     origin: async (origin, c) => (await resolveCorsOrigin(origin, c)) || '',
     allowHeaders: ['Content-Type', 'Authorization', 'apikey', 'x-api-key', 'X-Requested-With', 'x-app-secret'],
     allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    exposeHeaders: ['Content-Length', 'X-Edgekit-Version', 'set-auth-token'],
+    exposeHeaders: ['Content-Length', 'X-Edgekit-Version', 'set-auth-token', 'Retry-After'],
     credentials: true,
   }),
 )
@@ -47,6 +48,17 @@ app.use('/api/*', async (c, next) => {
   await next()
 })
 app.use('/api/*', authContextMiddleware())
+
+// Rate limiting nas rotas sensíveis (após o contexto de identidade)
+app.use('/api/v1/admin/login', rateLimit({ name: 'admin-login', limit: 20, windowSeconds: 60, onError: 'closed', identity: 'ip' }))
+app.use('/api/v1/admin/setup', rateLimit({ name: 'admin-setup', limit: 10, windowSeconds: 60, onError: 'closed', identity: 'ip' }))
+app.use('/api/v1/auth/*', rateLimit({ name: 'auth', limit: 120, windowSeconds: 60 }))
+app.use('/api/v1/functions/*', rateLimit({ name: 'functions', limit: 120, windowSeconds: 60 }))
+app.use('/api/v1/realtime/*', rateLimit({ name: 'realtime', limit: 120, windowSeconds: 60 }))
+app.use('/api/v1/storage/:bucket/upload', rateLimit({ name: 'storage-upload', limit: 60, windowSeconds: 60 }))
+app.use('/api/v1/storage/:bucket/signed-url', rateLimit({ name: 'storage-signed-url', limit: 60, windowSeconds: 60 }))
+app.use('/api/v1/webhooks/:id/test', rateLimit({ name: 'webhook-test', limit: 30, windowSeconds: 60 }))
+
 app.use('*', cachePrivacyMiddleware())
 
 // 3. Health Checks

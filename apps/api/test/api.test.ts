@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest'
 import { sql, eq } from 'drizzle-orm'
 import { app } from '../src/server/app'
 import { getDb } from '../src/server/db'
@@ -17,6 +17,7 @@ import {
   invitations,
   organizations,
   jwks,
+  ekRateLimits,
 } from '../src/server/db/schema'
 import { createEdgekitClient } from '../../../packages/client/src/index'
 import { ADMIN_COOKIE_NAME } from '../src/server/auth/admin-auth'
@@ -40,6 +41,7 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
     try { await db.delete(ekStorageBuckets) } catch {}
     try { await db.delete(ekStorageObjects) } catch {}
     try { await db.delete(ekWebhooks) } catch {}
+    try { await db.delete(ekRateLimits) } catch {}
     try { await db.delete(invitations) } catch {}
     try { await db.delete(members) } catch {}
     try { await db.delete(organizations) } catch {}
@@ -2589,6 +2591,49 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       expect(json.data.typescript).toContain('articlesRow')
       expect(json.data.typescript).toContain('articlesInsert')
       expect(json.data.typescript).toContain('articlesUpdate')
+    })
+  })
+
+  describe('Rate Limiting (janela fixa persistida)', () => {
+    beforeEach(async () => {
+      // Simula deployment self-hosted atrás de proxy confiável (fora da Cloudflare)
+      process.env.TRUST_PROXY_HEADERS = 'true'
+      const db = await getDb()
+      await db.delete(ekRateLimits)
+    })
+
+    afterEach(() => {
+      delete process.env.TRUST_PROXY_HEADERS
+    })
+
+    it('bloqueia login repetido com 429 + Retry-After e isola por IP', async () => {
+      const attackerIp = '203.0.113.250'
+      const headers = {
+        'Content-Type': 'application/json',
+        'x-real-ip': attackerIp,
+      }
+      const body = JSON.stringify({ email: 'nao-existe@edgekit.test', password: 'wrong-password' })
+
+      for (let i = 0; i < 20; i++) {
+        const allowed = await app.request('/api/v1/admin/login', { method: 'POST', headers, body })
+        expect(allowed.status).not.toBe(429)
+      }
+
+      const limited = await app.request('/api/v1/admin/login', { method: 'POST', headers, body })
+      expect(limited.status).toBe(429)
+      const retryAfter = Number(limited.headers.get('retry-after'))
+      expect(Number.isInteger(retryAfter)).toBe(true)
+      expect(retryAfter).toBeGreaterThan(0)
+      const json: any = await limited.json()
+      expect(json.error.code).toBe('RATE_LIMITED')
+
+      // Outro IP não é afetado pela janela do atacante
+      const otherIp = await app.request('/api/v1/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-real-ip': '203.0.113.251' },
+        body,
+      })
+      expect(otherIp.status).not.toBe(429)
     })
   })
 })

@@ -89,16 +89,28 @@ export function isIpAllowed(clientIp: string, allowedIps: string[]): boolean {
 }
 
 export function getClientIp(c: Context<AppEnv>): string {
-  const cfIp = c.req.header('cf-connecting-ip')
-  if (cfIp) return cfIp.trim()
+  // Em Cloudflare o objeto Request.cf é injetado pelo runtime (não é header),
+  // então só nele confiamos em cf-connecting-ip.
+  const cfProperties = (c.req.raw as any)?.cf
+  if (cfProperties) {
+    const cfIp = c.req.header('cf-connecting-ip')
+    if (cfIp) return cfIp.trim()
+  }
 
-  const realIp = c.req.header('x-real-ip')
-  if (realIp) return realIp.trim()
+  // Fora da Cloudflare, headers de proxy só valem quando o operador declara
+  // (TRUST_PROXY_HEADERS=true); caso contrário seriam spoofáveis pelo cliente.
+  const trustProxyHeaders =
+    typeof process !== 'undefined' && process.env?.TRUST_PROXY_HEADERS === 'true'
 
-  const forwarded = c.req.header('x-forwarded-for')
-  if (forwarded) {
-    const parts = forwarded.split(',')
-    return parts[0].trim()
+  if (trustProxyHeaders) {
+    const realIp = c.req.header('x-real-ip')
+    if (realIp) return realIp.trim()
+
+    const forwarded = c.req.header('x-forwarded-for')
+    if (forwarded) {
+      const parts = forwarded.split(',')
+      return parts[0].trim()
+    }
   }
 
   return '127.0.0.1'
@@ -159,10 +171,9 @@ export async function checkIpAccess(c: Context<AppEnv>): Promise<{ allowed: bool
     return { allowed: true }
   }
 
-  // Verifica se o IP está na whitelist (match exato ou CIDR) ou se é loopback local
-  const isAllowed =
-    isLoopbackIp(clientIp) ||
-    isIpAllowed(clientIp, config.allowedIps)
+  // Com allowlist configurada, loopback não é auto-autorizado: o operador precisa
+  // declarar 127.0.0.1 explicitamente (ou configurar TRUST_PROXY_HEADERS).
+  const isAllowed = isIpAllowed(clientIp, config.allowedIps)
 
   if (!isAllowed) {
     return {
@@ -212,7 +223,7 @@ export async function resolveCorsOrigin(origin: string, c: Context<AppEnv>): Pro
 
   if (
     isOriginAllowed(origin, defaultOrigins) ||
-    (isLocalOrigin && isLoopbackIp(clientIp))
+    (isLocalOrigin && isLoopbackIp(clientIp) && (!config.allowedOrigins || config.allowedOrigins.length === 0))
   ) {
     return origin
   }
