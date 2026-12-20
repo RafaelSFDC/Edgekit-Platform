@@ -221,6 +221,9 @@ export async function getDatabaseRuntime(): Promise<DatabaseRuntime> {
     sqliteDatabasePath = currentPath
     sqliteConnection = new Database(sqliteDatabasePath)
     sqliteConnection.pragma('journal_mode = WAL')
+    // Mesma semântica do D1 (FKs sempre habilitadas). Defensivo: alguns builds do
+    // SQLite (incluindo o do better-sqlite3) já vêm com foreign_keys ligado por padrão.
+    sqliteConnection.pragma('foreign_keys = ON')
     sqliteDb = drizzleSqlite(sqliteConnection, { schema })
 
     const { existsSync } = await import('node:fs')

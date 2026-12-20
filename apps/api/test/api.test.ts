@@ -2824,6 +2824,28 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
     })
   })
 
+  describe('Paridade de runtime com D1', () => {
+    it('SQLite local rejeita violação de foreign key (igual ao D1)', async () => {
+      const db = await getDb()
+      let error: any
+
+      try {
+        await db.run(sql`
+          INSERT INTO sessions (id, expires_at, token, created_at, updated_at, user_id)
+          VALUES ('fk_test_session', 0, 'fk_test_token', 0, 0, 'user_inexistente')
+        `)
+      } catch (err) {
+        error = err
+      }
+
+      const message = String(error?.cause?.message ?? error?.message ?? '').toUpperCase()
+      expect(message).toContain('FOREIGN KEY')
+      // Nada foi persistido
+      const row: any = await db.get(sql`SELECT id FROM sessions WHERE id = 'fk_test_session'`)
+      expect(row).toBeUndefined()
+    })
+  })
+
   describe('Rate Limiting (janela fixa persistida)', () => {
     beforeEach(async () => {
       // Simula deployment self-hosted atrás de proxy confiável (fora da Cloudflare)
