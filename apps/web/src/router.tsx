@@ -10,6 +10,7 @@ import { DashboardLayout } from './components/layout/DashboardLayout';
 import { useAuth } from './context/auth-context';
 import { EdgekitLogo } from './components/common/EdgekitLogo';
 import { ErrorFallback } from './components/common/ErrorBoundary';
+import { useI18n } from './i18n/context';
 
 // Code-splitting com React.lazy para reduzir o bundle monolítico inicial
 const LazyLoginPage = lazy(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })));
@@ -21,14 +22,17 @@ const LazyStoragePage = lazy(() => import('./pages/StoragePage').then((m) => ({ 
 const LazyRealtimePage = lazy(() => import('./pages/RealtimePage').then((m) => ({ default: m.RealtimePage })));
 const LazySettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 
-const PageLoadingFallback: React.FC = () => (
+const PageLoadingFallback: React.FC = () => {
+  const { t } = useI18n();
+  return (
   <div className="flex h-full min-h-[300px] w-full flex-col items-center justify-center bg-transparent gap-3 py-12 animate-in fade-in-50 duration-200">
     <div className="flex size-10 items-center justify-center rounded-xl bg-orange-500/10 border border-orange-500/20 text-orange-500 animate-pulse">
       <EdgekitLogo size={24} module="platform" />
     </div>
-    <p className="text-xs text-muted-foreground animate-pulse">Carregando módulo...</p>
+    <p className="text-xs text-muted-foreground animate-pulse">{t.common.loading}</p>
   </div>
-);
+  );
+};
 
 function withSuspense<P extends object>(Component: React.ComponentType<P>): React.FC<P> {
   return function SuspendedRoute(props: P) {
@@ -41,6 +45,7 @@ function withSuspense<P extends object>(Component: React.ComponentType<P>): Reac
 }
 
 const DashboardGuard: React.FC = () => {
+  const { t } = useI18n();
   const { isAuthenticated, isLoading, isSetupComplete } = useAuth();
 
   if (isLoading) {
@@ -49,7 +54,7 @@ const DashboardGuard: React.FC = () => {
         <div className="flex size-12 items-center justify-center rounded-xl bg-orange-500/10 border border-orange-500/20 text-orange-500 animate-pulse">
           <EdgekitLogo size={28} module="platform" />
         </div>
-        <p className="text-xs text-muted-foreground animate-pulse">Carregando Edgekit Platform...</p>
+        <p className="text-xs text-muted-foreground animate-pulse">{t.common.loading}</p>
       </div>
     );
   }

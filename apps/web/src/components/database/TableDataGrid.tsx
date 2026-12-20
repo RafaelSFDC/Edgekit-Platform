@@ -36,6 +36,7 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 import { toast } from 'sonner';
+import { useI18n, formatMessage } from '@/i18n/context';
 
 interface TableDataGridProps {
   tableName: string;
@@ -58,9 +59,10 @@ export const TableDataGrid: React.FC<TableDataGridProps> = ({
   onUpdateRow,
   onDeleteRow,
 }) => {
+  const { t } = useI18n();
   const [searchTerm, setSearchTerm] = useState('');
   const [isAddOpen, setIsAddOpen] = useState(false);
-  const [newRowJson, setNewRowJson] = useState('{\n  "title": "Novo Item"\n}');
+  const [newRowJson, setNewRowJson] = useState(t.database.grid.newRowTemplate);
 
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -92,7 +94,7 @@ export const TableDataGrid: React.FC<TableDataGridProps> = ({
   const handleOpenEdit = (row: Record<string, any>) => {
     const id = row.id;
     if (id === undefined || id === null) {
-      toast.error('O registro não possui uma coluna identificadora "id".');
+      toast.error(t.database.grid.missingIdColumn);
       return;
     }
     setEditingId(String(id));
@@ -107,10 +109,10 @@ export const TableDataGrid: React.FC<TableDataGridProps> = ({
       const parsed = JSON.parse(newRowJson);
       await onInsertRow(parsed);
       setIsAddOpen(false);
-      setNewRowJson('{\n  "title": "Novo Item"\n}');
-      toast.success('Registro inserido com sucesso!');
+      setNewRowJson(t.database.grid.newRowTemplate);
+      toast.success(t.database.grid.rowInserted);
     } catch (err: any) {
-      toast.error(err.message || 'JSON inválido');
+      toast.error(err.message || t.database.grid.invalidJson);
     }
   };
 
@@ -121,9 +123,9 @@ export const TableDataGrid: React.FC<TableDataGridProps> = ({
       await onUpdateRow(editingId, parsed);
       setIsEditOpen(false);
       setEditingId(null);
-      toast.success('Registro atualizado com sucesso!');
+      toast.success(t.database.grid.rowUpdated);
     } catch (err: any) {
-      toast.error(err.message || 'Falha ao atualizar registro.');
+      toast.error(err.message || t.database.grid.updateRowFailed);
     }
   };
 
@@ -132,9 +134,9 @@ export const TableDataGrid: React.FC<TableDataGridProps> = ({
     try {
       await onDeleteRow(deletingId);
       setDeletingId(null);
-      toast.success('Registro removido com sucesso!');
+      toast.success(t.database.grid.rowDeleted);
     } catch (err: any) {
-      toast.error(err.message || 'Falha ao excluir registro.');
+      toast.error(err.message || t.database.grid.deleteRowFailed);
     }
   };
 
@@ -148,7 +150,7 @@ export const TableDataGrid: React.FC<TableDataGridProps> = ({
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Pesquisar nos registros..."
+            placeholder={t.database.grid.searchRecords}
             className="w-full h-8 pl-8 pr-2.5 rounded-lg bg-muted/40 border border-border/70 text-xs text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
           />
         </div>
@@ -159,10 +161,10 @@ export const TableDataGrid: React.FC<TableDataGridProps> = ({
             size="sm"
             onClick={onRefresh}
             className="h-8 text-xs px-2.5 gap-1.5 cursor-pointer text-muted-foreground hover:text-foreground"
-            title="Atualizar registros"
+            title={t.database.grid.refreshRecords}
           >
             <RefreshCw className={`size-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-            <span>Atualizar</span>
+            <span>{t.database.grid.refresh}</span>
           </Button>
 
           {!isSystemTable && (
@@ -172,7 +174,7 @@ export const TableDataGrid: React.FC<TableDataGridProps> = ({
               className="h-8 text-xs px-3 gap-1.5 cursor-pointer bg-primary hover:bg-primary/90 text-primary-foreground shadow-xs"
             >
               <Plus className="size-3.5" />
-              <span>Inserir Linha</span>
+              <span>{t.database.grid.insertRow}</span>
             </Button>
           )}
         </div>
@@ -183,7 +185,7 @@ export const TableDataGrid: React.FC<TableDataGridProps> = ({
         {isLoading ? (
           <div className="flex-1 flex items-center justify-center text-xs text-muted-foreground gap-2">
             <RefreshCw className="size-4 animate-spin text-primary" />
-            <span>Carregando dados de {tableName}...</span>
+            <span>{formatMessage(t.database.grid.loadingTableData, { table: tableName })}</span>
           </div>
         ) : filteredRows.length === 0 ? (
           <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
@@ -193,12 +195,14 @@ export const TableDataGrid: React.FC<TableDataGridProps> = ({
                   <TableIcon className="size-4" />
                 </EmptyMedia>
                 <EmptyTitle>
-                  {rows.length === 0 ? 'Tabela vazia' : 'Nenhum resultado para a busca'}
+                  {rows.length === 0
+                    ? t.database.grid.emptyTableTitle
+                    : t.database.grid.noSearchResults}
                 </EmptyTitle>
                 <EmptyDescription>
                   {rows.length === 0
-                    ? `A tabela "${tableName}" não possui registros gravados ainda.`
-                    : 'Tente alterar os termos de pesquisa ou limpe o campo.'}
+                    ? formatMessage(t.database.grid.emptyTableDescription, { table: tableName })
+                    : t.database.grid.tryChangingSearch}
                 </EmptyDescription>
               </EmptyHeader>
               {rows.length === 0 && !isSystemTable && (
@@ -209,7 +213,7 @@ export const TableDataGrid: React.FC<TableDataGridProps> = ({
                   className="mt-2 text-xs h-8 gap-1.5 cursor-pointer"
                 >
                   <Plus className="size-3.5" />
-                  <span>Adicionar Primeiro Registro</span>
+                  <span>{t.database.grid.addFirstRecord}</span>
                 </Button>
               )}
             </Empty>
@@ -228,7 +232,7 @@ export const TableDataGrid: React.FC<TableDataGridProps> = ({
                     </TableHead>
                   ))}
                   <TableHead className="px-3 py-2 text-[11px] font-semibold text-muted-foreground tracking-wider uppercase text-right w-24 h-auto">
-                    Ações
+                    {t.database.grid.actions}
                   </TableHead>
                 </TableRow>
               </TableHeader>
@@ -278,8 +282,8 @@ export const TableDataGrid: React.FC<TableDataGridProps> = ({
                                 handleCopyCell(val, cellKey);
                               }
                             }}
-                            title="Clique (ou Enter) para copiar conteúdo"
-                            aria-label={`Copiar valor da coluna ${col}`}
+                            title={t.database.grid.copyHint}
+                            aria-label={formatMessage(t.database.grid.copyColumnValue, { column: col })}
                             className="px-3 py-2 cursor-pointer font-mono text-[11px] relative group/cell focus:outline-none focus-visible:ring-1 focus-visible:ring-primary"
                           >
                             <div className="flex items-center justify-between gap-1">
@@ -304,7 +308,7 @@ export const TableDataGrid: React.FC<TableDataGridProps> = ({
                                 size="icon"
                                 onClick={() => handleOpenEdit(row)}
                                 className="size-6 text-muted-foreground hover:text-foreground cursor-pointer"
-                                title="Editar registro"
+                                title={t.database.grid.editRecord}
                               >
                                 <Pencil className="size-3" />
                               </Button>
@@ -313,7 +317,7 @@ export const TableDataGrid: React.FC<TableDataGridProps> = ({
                                 size="icon"
                                 onClick={() => setDeletingId(rowId)}
                                 className="size-6 text-muted-foreground hover:text-destructive cursor-pointer"
-                                title="Excluir registro"
+                                title={t.database.grid.deleteRecord}
                               >
                                 <Trash2 className="size-3" />
                               </Button>
@@ -332,14 +336,15 @@ export const TableDataGrid: React.FC<TableDataGridProps> = ({
         {/* Footer with Row Count */}
         <div className="px-3 py-2 border-t border-border/70 bg-card/60 flex items-center justify-between text-xs text-muted-foreground">
           <span>
-            Exibindo <strong>{filteredRows.length}</strong> de <strong>{rows.length}</strong> registros
+            {t.database.grid.showing} <strong>{filteredRows.length}</strong> {t.database.grid.of}{' '}
+            <strong>{rows.length}</strong> {t.database.grid.records}
           </span>
           {searchTerm && (
             <button
               onClick={() => setSearchTerm('')}
               className="text-[11px] text-primary hover:underline cursor-pointer"
             >
-              Limpar filtro
+              {t.database.grid.clearFilter}
             </button>
           )}
         </div>
@@ -349,10 +354,10 @@ export const TableDataGrid: React.FC<TableDataGridProps> = ({
       <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>Inserir Linha em "{tableName}"</DialogTitle>
-            <DialogDescription>
-              Informe os dados da nova linha no formato JSON. Campos com valor padrão no banco podem ser omitidos.
-            </DialogDescription>
+            <DialogTitle>
+              {formatMessage(t.database.grid.insertRowDialogTitle, { table: tableName })}
+            </DialogTitle>
+            <DialogDescription>{t.database.grid.insertRowDialogDescription}</DialogDescription>
           </DialogHeader>
           <div className="space-y-2 py-2">
             <textarea
@@ -364,9 +369,9 @@ export const TableDataGrid: React.FC<TableDataGridProps> = ({
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setIsAddOpen(false)}>
-              Cancelar
+              {t.database.grid.cancel}
             </Button>
-            <Button onClick={submitInsert}>Inserir Registro</Button>
+            <Button onClick={submitInsert}>{t.database.grid.insertRecord}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -375,10 +380,10 @@ export const TableDataGrid: React.FC<TableDataGridProps> = ({
       <Dialog open={isEditOpen} onOpenChange={setIsEditOpen}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>Editar Registro #{editingId}</DialogTitle>
-            <DialogDescription>
-              Atualize as propriedades do registro abaixo em formato JSON.
-            </DialogDescription>
+            <DialogTitle>
+              {formatMessage(t.database.grid.editRowDialogTitle, { id: editingId ?? '' })}
+            </DialogTitle>
+            <DialogDescription>{t.database.grid.editRowDialogDescription}</DialogDescription>
           </DialogHeader>
           <div className="space-y-2 py-2">
             <textarea
@@ -390,9 +395,9 @@ export const TableDataGrid: React.FC<TableDataGridProps> = ({
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setIsEditOpen(false)}>
-              Cancelar
+              {t.database.grid.cancel}
             </Button>
-            <Button onClick={submitUpdate}>Salvar Alterações</Button>
+            <Button onClick={submitUpdate}>{t.database.grid.saveChanges}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -403,18 +408,19 @@ export const TableDataGrid: React.FC<TableDataGridProps> = ({
           <DialogHeader>
             <div className="flex items-center gap-2 text-destructive">
               <AlertCircle className="size-5" />
-              <DialogTitle>Excluir Registro?</DialogTitle>
+              <DialogTitle>{t.database.grid.deleteRowDialogTitle}</DialogTitle>
             </div>
             <DialogDescription>
-              Tem certeza de que deseja excluir o registro <strong>#{deletingId}</strong> da tabela "{tableName}"? Esta ação não pode ser desfeita.
+              {t.database.grid.deleteRowDialogDescPrefix} <strong>#{deletingId}</strong>{' '}
+              {formatMessage(t.database.grid.deleteRowDialogDescSuffix, { table: tableName })}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="mt-4">
             <Button variant="outline" onClick={() => setDeletingId(null)}>
-              Cancelar
+              {t.database.grid.cancel}
             </Button>
             <Button variant="destructive" onClick={submitDelete}>
-              Confirmar Exclusão
+              {t.database.grid.confirmDelete}
             </Button>
           </DialogFooter>
         </DialogContent>

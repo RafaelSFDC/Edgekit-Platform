@@ -42,7 +42,7 @@ export const RealtimePage: React.FC = () => {
                 className="text-xs h-7.5 cursor-pointer gap-1.5"
               >
                 <Radio className="size-3.5" />
-                <span>Canais & Stream</span>
+                <span>{t.realtime.tabs.stream}</span>
               </Button>
 
               <Button
@@ -52,7 +52,7 @@ export const RealtimePage: React.FC = () => {
                 className="text-xs h-7.5 cursor-pointer gap-1.5"
               >
                 <Webhook className="size-3.5" />
-                <span>Webhooks HTTP</span>
+                <span>{t.realtime.tabs.webhooks}</span>
               </Button>
 
               <Button
@@ -62,7 +62,7 @@ export const RealtimePage: React.FC = () => {
                 className="text-xs h-7.5 cursor-pointer gap-1.5"
               >
                 <Code2 className="size-3.5" />
-                <span>Edge Functions</span>
+                <span>{t.realtime.tabs.functions}</span>
               </Button>
             </div>
 
@@ -101,7 +101,7 @@ export const RealtimePage: React.FC = () => {
                 size="icon"
                 onClick={reconnect}
                 className="size-8 cursor-pointer"
-                title="Reconectar WebSocket"
+                title={t.realtime.reconnect}
               >
                 <RefreshCw className="size-3.5" />
               </Button>

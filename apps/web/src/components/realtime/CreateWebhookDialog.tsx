@@ -9,6 +9,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { KeyRound, Sparkles, Plus, Webhook } from 'lucide-react';
 import { toast } from 'sonner';
+import { useI18n } from '@/i18n/context';
 
 interface CreateWebhookDialogProps {
   open: boolean;
@@ -27,6 +28,7 @@ export const CreateWebhookDialog: React.FC<CreateWebhookDialogProps> = ({
   onOpenChange,
   onSubmit,
 }) => {
+  const { t } = useI18n();
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
   const [secret, setSecret] = useState('');
@@ -49,7 +51,7 @@ export const CreateWebhookDialog: React.FC<CreateWebhookDialogProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !url.trim()) {
-      toast.error('Preencha o nome e a URL de destino.');
+      toast.error(t.realtime.createWebhook.validationError);
       return;
     }
 
@@ -104,7 +106,7 @@ export const CreateWebhookDialog: React.FC<CreateWebhookDialogProps> = ({
             <div className="size-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
               <Webhook className="size-4" />
             </div>
-            <DialogTitle className="text-base font-semibold">Novo Webhook HTTP</DialogTitle>
+            <DialogTitle className="text-base font-semibold">{t.realtime.createWebhook.title}</DialogTitle>
           </div>
         </DialogHeader>
 
@@ -112,12 +114,12 @@ export const CreateWebhookDialog: React.FC<CreateWebhookDialogProps> = ({
           <div className="space-y-4 py-2">
             <div className="rounded-lg border border-primary/30 bg-primary/5 p-3 space-y-2">
               <p className="text-xs font-semibold text-foreground">
-                Webhook criado. Guarde o segredo HMAC agora:
+                {t.realtime.createWebhook.createdTitle}
               </p>
               <code className="block break-all rounded-md bg-muted/60 px-2 py-1.5 font-mono text-[11px] text-foreground">
                 {createdSecret}
               </code>
-              <p className="text-[11px] text-muted-foreground">Ele não será exibido novamente.</p>
+              <p className="text-[11px] text-muted-foreground">{t.realtime.createWebhook.createdHint}</p>
             </div>
             <div className="flex justify-end gap-2">
               <Button
@@ -127,10 +129,10 @@ export const CreateWebhookDialog: React.FC<CreateWebhookDialogProps> = ({
                 className="text-xs gap-1.5"
                 onClick={() => {
                   navigator.clipboard.writeText(createdSecret);
-                  toast.success('Segredo copiado!');
+                  toast.success(t.realtime.createWebhook.secretCopied);
                 }}
               >
-                <KeyRound className="size-3.5" /> Copiar
+                <KeyRound className="size-3.5" /> {t.realtime.createWebhook.copy}
               </Button>
               <Button
                 type="button"
@@ -141,7 +143,7 @@ export const CreateWebhookDialog: React.FC<CreateWebhookDialogProps> = ({
                   onOpenChange(false);
                 }}
               >
-                Concluir
+                {t.realtime.createWebhook.done}
               </Button>
             </div>
           </div>
@@ -149,14 +151,14 @@ export const CreateWebhookDialog: React.FC<CreateWebhookDialogProps> = ({
         <form onSubmit={handleSubmit} className="space-y-4 py-2">
           <div>
             <label htmlFor="webhook-name-input" className="block text-xs font-semibold text-foreground mb-1.5">
-              Nome do Webhook
+              {t.realtime.createWebhook.nameLabel}
             </label>
             <input
               id="webhook-name-input"
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="ex: Notificações Slack, ERP Sync"
+              placeholder={t.realtime.createWebhook.namePlaceholder}
               required
               className="w-full px-3 py-2 bg-muted/40 border border-border/80 rounded-lg text-xs text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
             />
@@ -164,14 +166,14 @@ export const CreateWebhookDialog: React.FC<CreateWebhookDialogProps> = ({
 
           <div>
             <label htmlFor="webhook-url-input" className="block text-xs font-semibold text-foreground mb-1.5">
-              URL de Destino (Endpoint HTTPS)
+              {t.realtime.createWebhook.urlLabel}
             </label>
             <input
               id="webhook-url-input"
               type="url"
               value={url}
               onChange={(e) => setUrl(e.target.value)}
-              placeholder="https://sua-api.com/webhooks/edgekit"
+              placeholder={t.realtime.createWebhook.urlPlaceholder}
               required
               className="w-full px-3 py-2 bg-muted/40 border border-border/80 rounded-lg text-xs font-mono text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
             />
@@ -180,14 +182,14 @@ export const CreateWebhookDialog: React.FC<CreateWebhookDialogProps> = ({
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label htmlFor="webhook-secret-input" className="text-xs font-semibold text-foreground">
-                Segredo de Assinatura (HMAC Secret)
+                {t.realtime.createWebhook.secretLabel}
               </label>
               <button
                 type="button"
                 onClick={generateRandomSecret}
                 className="text-[11px] text-primary hover:underline flex items-center gap-1"
               >
-                <Sparkles className="size-3" /> Gerar automático
+                <Sparkles className="size-3" /> {t.realtime.createWebhook.generateSecret}
               </button>
             </div>
             <div className="relative">
@@ -196,19 +198,19 @@ export const CreateWebhookDialog: React.FC<CreateWebhookDialogProps> = ({
                 type="text"
                 value={secret}
                 onChange={(e) => setSecret(e.target.value)}
-                placeholder="whsec_... (deixe em branco para auto-gerar)"
+                placeholder={t.realtime.createWebhook.secretPlaceholder}
                 className="w-full px-3 py-2 pl-8 bg-muted/40 border border-border/80 rounded-lg text-xs font-mono text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
               />
               <KeyRound className="size-3.5 text-muted-foreground absolute left-2.5 top-2.5" />
             </div>
             <p className="text-[11px] text-muted-foreground mt-1">
-              Enviado via cabeçalho <code className="font-mono text-foreground">X-Edgekit-Signature</code> com HMAC-SHA256.
+              {t.realtime.createWebhook.secretHintBefore} <code className="font-mono text-foreground">X-Edgekit-Signature</code> {t.realtime.createWebhook.secretHintAfter}
             </p>
           </div>
 
           <div>
             <span className="block text-xs font-semibold text-foreground mb-1.5">
-              Eventos Subscritos
+              {t.realtime.createWebhook.eventsLabel}
             </span>
             <div className="grid grid-cols-3 gap-2">
               <button
@@ -220,7 +222,7 @@ export const CreateWebhookDialog: React.FC<CreateWebhookDialogProps> = ({
                     : 'border-border/80 bg-muted/20 text-muted-foreground hover:bg-muted/40'
                 }`}
               >
-                Todos (*)
+                {t.realtime.createWebhook.eventsAll}
               </button>
               <button
                 type="button"
@@ -231,7 +233,7 @@ export const CreateWebhookDialog: React.FC<CreateWebhookDialogProps> = ({
                     : 'border-border/80 bg-muted/20 text-muted-foreground hover:bg-muted/40'
                 }`}
               >
-                Mutações D1
+                {t.realtime.createWebhook.eventsDbMutations}
               </button>
               <button
                 type="button"
@@ -242,7 +244,7 @@ export const CreateWebhookDialog: React.FC<CreateWebhookDialogProps> = ({
                     : 'border-border/80 bg-muted/20 text-muted-foreground hover:bg-muted/40'
                 }`}
               >
-                Personalizado
+                {t.realtime.createWebhook.eventsCustom}
               </button>
             </div>
 
@@ -252,11 +254,11 @@ export const CreateWebhookDialog: React.FC<CreateWebhookDialogProps> = ({
                   type="text"
                   value={customEvents}
                   onChange={(e) => setCustomEvents(e.target.value)}
-                  placeholder="ex: db:orders:insert, storage:upload"
+                  placeholder={t.realtime.createWebhook.customEventsPlaceholder}
                   className="w-full px-3 py-2 bg-muted/40 border border-border/80 rounded-lg text-xs font-mono text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
                 />
                 <p className="text-[11px] text-muted-foreground mt-1">
-                  Eventos separados por vírgula.
+                  {t.realtime.createWebhook.customEventsHint}
                 </p>
               </div>
             )}
@@ -271,7 +273,7 @@ export const CreateWebhookDialog: React.FC<CreateWebhookDialogProps> = ({
               className="rounded border-border text-primary focus:ring-primary"
             />
             <label htmlFor="webhook-enabled" className="text-xs text-foreground cursor-pointer">
-              Ativar envio de eventos imediatamente
+              {t.realtime.createWebhook.enableLabel}
             </label>
           </div>
 
@@ -283,7 +285,7 @@ export const CreateWebhookDialog: React.FC<CreateWebhookDialogProps> = ({
               onClick={() => onOpenChange(false)}
               className="text-xs"
             >
-              Cancelar
+              {t.realtime.createWebhook.cancel}
             </Button>
             <Button
               type="submit"
@@ -292,7 +294,7 @@ export const CreateWebhookDialog: React.FC<CreateWebhookDialogProps> = ({
               className="text-xs gap-1.5 cursor-pointer"
             >
               <Plus className="size-3.5" />
-              {isSubmitting ? 'Criando...' : 'Criar Webhook'}
+              {isSubmitting ? t.realtime.createWebhook.creating : t.realtime.createWebhook.submit}
             </Button>
           </DialogFooter>
         </form>

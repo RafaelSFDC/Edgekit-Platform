@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
+import { useI18n } from '@/i18n/context';
 import { useGenerateSignedUrlMutation } from '../../hooks/api/use-storage';
 
 interface SignedUrlDialogProps {
@@ -23,6 +24,7 @@ export const SignedUrlDialog: React.FC<SignedUrlDialogProps> = ({
   fileKey,
   onClose,
 }) => {
+  const { t } = useI18n();
   const [durationSeconds, setDurationSeconds] = useState(3600); // 1 hora padrão
   const [generatedUrl, setGeneratedUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -38,9 +40,9 @@ export const SignedUrlDialog: React.FC<SignedUrlDialogProps> = ({
         expiresInSeconds: durationSeconds,
       });
       setGeneratedUrl(res.url);
-      toast.success('Link temporário assinado gerado com sucesso!');
+      toast.success(t.storage.signedUrl.generateSuccess);
     } catch (err: any) {
-      toast.error(err.message || 'Falha ao gerar link assinado.');
+      toast.error(err.message || t.storage.signedUrl.generateError);
     }
   };
 
@@ -48,7 +50,7 @@ export const SignedUrlDialog: React.FC<SignedUrlDialogProps> = ({
     if (!generatedUrl) return;
     navigator.clipboard.writeText(generatedUrl);
     setCopied(true);
-    toast.success('Link assinado copiado para a área de transferência!');
+    toast.success(t.storage.signedUrl.copySuccess);
     setTimeout(() => setCopied(false), 2000);
   };
 
@@ -65,11 +67,11 @@ export const SignedUrlDialog: React.FC<SignedUrlDialogProps> = ({
             <div className="size-7 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
               <KeyRound className="size-4" />
             </div>
-            <DialogTitle>Gerar Link Temporário Assinado</DialogTitle>
+            <DialogTitle>{t.storage.signedUrl.title}</DialogTitle>
           </div>
           <DialogDescription>
-            Gere uma URL segura assinada com HMAC-SHA256 para compartilhar o arquivo{' '}
-            <strong className="font-mono text-foreground">{fileKey}</strong> temporariamente.
+            {t.storage.signedUrl.descriptionBefore}{' '}
+            <strong className="font-mono text-foreground">{fileKey}</strong> {t.storage.signedUrl.descriptionAfter}
           </DialogDescription>
         </DialogHeader>
 
@@ -77,7 +79,7 @@ export const SignedUrlDialog: React.FC<SignedUrlDialogProps> = ({
           <div className="space-y-1.5">
             <label htmlFor="signed-url-duration" className="text-xs font-semibold text-foreground flex items-center gap-1.5">
               <Clock className="size-3.5 text-muted-foreground" />
-              <span>Duração do Acesso (Expiração)</span>
+              <span>{t.storage.signedUrl.durationLabel}</span>
             </label>
             <select
               id="signed-url-duration"
@@ -88,10 +90,10 @@ export const SignedUrlDialog: React.FC<SignedUrlDialogProps> = ({
               }}
               className="w-full h-8.5 rounded-lg bg-muted/40 border border-border/70 px-2.5 text-xs text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
             >
-              <option value={900}>15 minutos</option>
-              <option value={3600}>1 hora (Recomendado)</option>
-              <option value={86400}>24 horas (1 dia)</option>
-              <option value={604800}>7 dias</option>
+              <option value={900}>{t.storage.signedUrl.duration15m}</option>
+              <option value={3600}>{t.storage.signedUrl.duration1h}</option>
+              <option value={86400}>{t.storage.signedUrl.duration24h}</option>
+              <option value={604800}>{t.storage.signedUrl.duration7d}</option>
             </select>
           </div>
 
@@ -102,12 +104,12 @@ export const SignedUrlDialog: React.FC<SignedUrlDialogProps> = ({
               className="w-full h-8.5 text-xs cursor-pointer gap-1.5"
             >
               <KeyRound className="size-3.5" />
-              <span>{generateMutation.isPending ? 'Gerando assinatura...' : 'Gerar URL Assinada'}</span>
+              <span>{generateMutation.isPending ? t.storage.signedUrl.generating : t.storage.signedUrl.generate}</span>
             </Button>
           ) : (
             <div className="space-y-2 p-3 rounded-lg bg-muted/40 border border-border/70">
               <label htmlFor="generated-signed-url-input" className="text-[11px] font-semibold text-foreground block">
-                Link Assinado Pronto:
+                {t.storage.signedUrl.generatedLabel}
               </label>
               <div className="flex items-center gap-2">
                 <input
@@ -122,13 +124,13 @@ export const SignedUrlDialog: React.FC<SignedUrlDialogProps> = ({
                   variant="outline"
                   onClick={handleCopy}
                   className="h-8 text-xs px-2.5 gap-1 shrink-0 cursor-pointer"
-                  title="Copiar link"
+                  title={t.storage.signedUrl.copyTitle}
                 >
                   {copied ? <Check className="size-3 text-emerald-500" /> : <Copy className="size-3" />}
-                  <span>{copied ? 'Copiado' : 'Copiar'}</span>
+                  <span>{copied ? t.storage.signedUrl.copied : t.storage.signedUrl.copy}</span>
                 </Button>
                 <a href={generatedUrl} target="_blank" rel="noreferrer">
-                  <Button size="icon" variant="outline" className="size-8 cursor-pointer" title="Abrir link no navegador">
+                  <Button size="icon" variant="outline" className="size-8 cursor-pointer" title={t.storage.signedUrl.openTitle}>
                     <ExternalLink className="size-3.5" />
                   </Button>
                 </a>
@@ -139,7 +141,7 @@ export const SignedUrlDialog: React.FC<SignedUrlDialogProps> = ({
 
         <DialogFooter>
           <Button variant="outline" onClick={handleClose}>
-            Fechar
+            {t.storage.signedUrl.close}
           </Button>
         </DialogFooter>
       </DialogContent>

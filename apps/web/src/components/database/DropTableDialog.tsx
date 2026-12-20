@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
+import { useI18n, formatMessage } from '@/i18n/context';
 
 interface DropTableDialogProps {
   tableName: string | null;
@@ -22,6 +23,7 @@ export const DropTableDialog: React.FC<DropTableDialogProps> = ({
   onClose,
   onConfirmDrop,
 }) => {
+  const { t } = useI18n();
   const [confirmationInput, setConfirmationInput] = useState('');
   const [isDropping, setIsDropping] = useState(false);
 
@@ -32,11 +34,11 @@ export const DropTableDialog: React.FC<DropTableDialogProps> = ({
     setIsDropping(true);
     try {
       await onConfirmDrop(tableName);
-      toast.success(`Tabela "${tableName}" excluída com sucesso.`);
+      toast.success(formatMessage(t.database.dropTable.dropped, { table: tableName }));
       setConfirmationInput('');
       onClose();
     } catch (err: any) {
-      toast.error(err.message || 'Falha ao excluir tabela.');
+      toast.error(err.message || t.database.dropTable.dropFailed);
     } finally {
       setIsDropping(false);
     }
@@ -48,16 +50,18 @@ export const DropTableDialog: React.FC<DropTableDialogProps> = ({
         <DialogHeader>
           <div className="flex items-center gap-2 text-destructive">
             <AlertTriangle className="size-5" />
-            <DialogTitle>Excluir Tabela?</DialogTitle>
+            <DialogTitle>{t.database.dropTable.dialogTitle}</DialogTitle>
           </div>
           <DialogDescription>
-            Esta ação é irreversível. A tabela <strong className="font-mono text-foreground">{tableName}</strong> e todos os seus registros serão permanentemente destruídos.
+            {t.database.dropTable.dialogDescriptionPrefix}{' '}
+            <strong className="font-mono text-foreground">{tableName}</strong>{' '}
+            {t.database.dropTable.dialogDescriptionSuffix}
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-3 py-2">
           <p className="text-xs text-muted-foreground">
-            Para confirmar, digite o nome exato da tabela abaixo:
+            {t.database.dropTable.confirmInstruction}
           </p>
           <input
             type="text"
@@ -70,7 +74,7 @@ export const DropTableDialog: React.FC<DropTableDialogProps> = ({
 
         <DialogFooter>
           <Button variant="outline" onClick={onClose} disabled={isDropping}>
-            Cancelar
+            {t.database.dropTable.cancel}
           </Button>
           <Button
             variant="destructive"
@@ -78,7 +82,7 @@ export const DropTableDialog: React.FC<DropTableDialogProps> = ({
             disabled={!isConfirmed || isDropping}
             className="cursor-pointer"
           >
-            {isDropping ? 'Excluindo...' : 'Excluir Tabela Permanentemente'}
+            {isDropping ? t.database.dropTable.dropping : t.database.dropTable.dropPermanently}
           </Button>
         </DialogFooter>
       </DialogContent>

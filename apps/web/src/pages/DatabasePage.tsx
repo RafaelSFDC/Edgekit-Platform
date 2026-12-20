@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Table, Sparkles, Shield, Lock } from 'lucide-react';
-import { useI18n } from '../i18n/context';
+import { useI18n, formatMessage } from '../i18n/context';
 import {
   useTablesQuery,
   useTableRowsQuery,
@@ -168,7 +168,7 @@ export const DatabasePage: React.FC = () => {
               className="text-xs h-7.5 cursor-pointer gap-1.5"
             >
               <Sparkles className="size-3.5 text-orange-400" />
-              <span>Query Builder</span>
+              <span>{t.database.page.queryBuilderTab}</span>
             </Button>
           </div>
         }
@@ -194,7 +194,7 @@ export const DatabasePage: React.FC = () => {
             <div className="p-3.5 border-b border-border/70 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bg-card/60">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm font-semibold text-foreground font-mono">
-                  {currentTable || 'Nenhuma tabela selecionada'}
+                  {currentTable || t.database.page.noTableSelected}
                 </span>
                 <Badge variant="outline" className="text-xs font-mono">
                   {rows.length} {t.database.rowsCount}
@@ -202,7 +202,7 @@ export const DatabasePage: React.FC = () => {
                 {isCurrentSystemTable ? (
                   <Badge variant="outline" className="text-[10px] text-muted-foreground gap-1">
                     <Shield className="size-2.5" />
-                    Protegida (Sistema)
+                    {t.database.page.protectedSystem}
                   </Badge>
                 ) : (
                   <Badge
@@ -210,7 +210,7 @@ export const DatabasePage: React.FC = () => {
                     className="text-[10px] gap-1"
                   >
                     <Lock className="size-2.5" />
-                    {rawPolicy?.rlsEnabled ? 'RLS Ativo' : 'RLS Desativado'}
+                    {rawPolicy?.rlsEnabled ? t.database.page.rlsActive : t.database.page.rlsDisabled}
                   </Badge>
                 )}
               </div>
@@ -218,7 +218,7 @@ export const DatabasePage: React.FC = () => {
               {/* Paginação de registros */}
               <div className="flex items-center gap-1.5">
                 <select
-                  aria-label="Linhas por página"
+                  aria-label={t.database.page.rowsPerPage}
                   value={pageSize}
                   onChange={(e) => {
                     setPageSize(Number(e.target.value));
@@ -228,7 +228,7 @@ export const DatabasePage: React.FC = () => {
                 >
                   {[25, 50, 100, 250].map((size) => (
                     <option key={size} value={size}>
-                      {size} linhas
+                      {formatMessage(t.database.page.rowsOption, { count: size })}
                     </option>
                   ))}
                 </select>
@@ -239,10 +239,10 @@ export const DatabasePage: React.FC = () => {
                   disabled={page === 0}
                   onClick={() => setPage((p) => Math.max(0, p - 1))}
                 >
-                  Anterior
+                  {t.database.page.previous}
                 </Button>
                 <span className="text-xs text-muted-foreground whitespace-nowrap">
-                  Página {page + 1}
+                  {formatMessage(t.database.page.pageLabel, { page: page + 1 })}
                 </span>
                 <Button
                   variant="outline"
@@ -251,7 +251,7 @@ export const DatabasePage: React.FC = () => {
                   disabled={!hasMore}
                   onClick={() => setPage((p) => p + 1)}
                 >
-                  Próxima
+                  {t.database.page.next}
                 </Button>
               </div>
 
@@ -264,7 +264,7 @@ export const DatabasePage: React.FC = () => {
                   className="h-7 px-2.5 text-xs cursor-pointer gap-1.5"
                 >
                   <Table className="size-3.5" />
-                  <span>Dados</span>
+                  <span>{t.database.page.dataTab}</span>
                 </Button>
                 {!isCurrentSystemTable && (
                   <Button
@@ -274,7 +274,7 @@ export const DatabasePage: React.FC = () => {
                     className="h-7 px-2.5 text-xs cursor-pointer gap-1.5"
                   >
                     <Shield className="size-3.5" />
-                    <span>Políticas & RLS</span>
+                    <span>{t.database.page.policiesTab}</span>
                   </Button>
                 )}
                 <Button
@@ -283,7 +283,7 @@ export const DatabasePage: React.FC = () => {
                   onClick={() => setTableSubTab('api')}
                   className="h-7 px-2.5 text-xs cursor-pointer gap-1.5"
                 >
-                  <span>API / SDK</span>
+                  <span>{t.database.page.apiTab}</span>
                 </Button>
               </div>
             </div>
@@ -293,7 +293,7 @@ export const DatabasePage: React.FC = () => {
               {!currentTable ? (
                 <div className="flex flex-col items-center justify-center h-full text-center p-8">
                   <p className="text-sm font-medium text-muted-foreground">
-                    Selecione uma tabela à esquerda ou crie uma nova para começar.
+                    {t.database.page.selectTableHint}
                   </p>
                 </div>
               ) : tableSubTab === 'data' ? (
@@ -338,7 +338,7 @@ export const DatabasePage: React.FC = () => {
       <CreateTableDialog
         open={isCreateOpen}
         onOpenChange={setIsCreateOpen}
-        availableTables={tables.map((t) => t.name)}
+        availableTables={tables.map((tbl) => tbl.name)}
         onCreateTable={handleCreateTable}
       />
 

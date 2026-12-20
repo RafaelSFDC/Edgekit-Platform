@@ -36,6 +36,7 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 import { toast } from 'sonner';
+import { useI18n, formatMessage } from '@/i18n/context';
 import {
   useAdminCreateUserMutation,
   useAdminUpdateUserRoleMutation,
@@ -55,6 +56,7 @@ export const UserListTab: React.FC<UserListTabProps> = ({
   isLoading,
   onRefresh,
 }) => {
+  const { t } = useI18n();
   const [searchTerm, setSearchTerm] = useState('');
 
   // Create User Modal
@@ -92,7 +94,7 @@ export const UserListTab: React.FC<UserListTabProps> = ({
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !email.trim() || !password.trim()) {
-      toast.error('Preencha todos os campos obrigatórios.');
+      toast.error(t.auth.userList.requiredFields);
       return;
     }
 
@@ -103,7 +105,7 @@ export const UserListTab: React.FC<UserListTabProps> = ({
         password,
         role,
       });
-      toast.success('Usuário criado com sucesso!');
+      toast.success(t.auth.userList.createdSuccess);
       setIsCreateOpen(false);
       setName('');
       setEmail('');
@@ -111,7 +113,7 @@ export const UserListTab: React.FC<UserListTabProps> = ({
       setRole('user');
       onRefresh();
     } catch (err: any) {
-      toast.error(err.message || 'Falha ao criar usuário.');
+      toast.error(err.message || t.auth.userList.createError);
     }
   };
 
@@ -119,10 +121,15 @@ export const UserListTab: React.FC<UserListTabProps> = ({
     const newRole = user.role === 'admin' ? 'user' : 'admin';
     try {
       await updateRoleMutation.mutateAsync({ id: user.id, role: newRole });
-      toast.success(`Função de "${user.name || user.email}" alterada para ${newRole}!`);
+      toast.success(
+        formatMessage(t.auth.userList.roleChanged, {
+          name: user.name || user.email,
+          role: newRole,
+        }),
+      );
       onRefresh();
     } catch (err: any) {
-      toast.error(err.message || 'Falha ao atualizar função.');
+      toast.error(err.message || t.auth.userList.roleUpdateError);
     }
   };
 
@@ -130,21 +137,25 @@ export const UserListTab: React.FC<UserListTabProps> = ({
     if (!deletingUser) return;
     try {
       await deleteUserMutation.mutateAsync(deletingUser.id);
-      toast.success(`Usuário "${deletingUser.name || deletingUser.email}" excluído com sucesso!`);
+      toast.success(
+        formatMessage(t.auth.userList.deletedSuccess, {
+          name: deletingUser.name || deletingUser.email,
+        }),
+      );
       setDeletingUser(null);
       onRefresh();
     } catch (err: any) {
-      toast.error(err.message || 'Falha ao excluir usuário.');
+      toast.error(err.message || t.auth.userList.deleteError);
     }
   };
 
   const handleRevokeSession = async (sessionId: string) => {
     try {
       await revokeSessionMutation.mutateAsync(sessionId);
-      toast.success('Sessão revogada com sucesso!');
+      toast.success(t.auth.sessions.revokedSuccess);
       refetchSessions();
     } catch (err: any) {
-      toast.error(err.message || 'Falha ao revogar sessão.');
+      toast.error(err.message || t.auth.sessions.revokeError);
     }
   };
 
@@ -158,7 +169,7 @@ export const UserListTab: React.FC<UserListTabProps> = ({
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Buscar por nome, e-mail ou ID..."
+            placeholder={t.auth.userList.searchPlaceholder}
             className="w-full h-8 pl-8 pr-2.5 rounded-lg bg-muted/40 border border-border/70 text-xs text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
           />
         </div>
@@ -169,10 +180,10 @@ export const UserListTab: React.FC<UserListTabProps> = ({
             size="sm"
             onClick={onRefresh}
             className="h-8 text-xs px-2.5 gap-1.5 cursor-pointer text-muted-foreground hover:text-foreground"
-            title="Atualizar lista de usuários"
+            title={t.auth.userList.refreshTitle}
           >
             <RefreshCw className={`size-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-            <span>Atualizar</span>
+            <span>{t.auth.refresh}</span>
           </Button>
 
           <Button
@@ -181,7 +192,7 @@ export const UserListTab: React.FC<UserListTabProps> = ({
             className="h-8 text-xs px-3 gap-1.5 cursor-pointer bg-primary hover:bg-primary/90 text-primary-foreground shadow-xs"
           >
             <UserPlus className="size-3.5" />
-            <span>Novo Usuário</span>
+            <span>{t.auth.userList.newUser}</span>
           </Button>
         </div>
       </div>
@@ -191,17 +202,17 @@ export const UserListTab: React.FC<UserListTabProps> = ({
         <div className="p-3.5 border-b border-border/70 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Users className="size-4 text-primary" />
-            <h3 className="text-xs font-semibold text-foreground">Usuários Cadastrados</h3>
+            <h3 className="text-xs font-semibold text-foreground">{t.auth.usersCount}</h3>
           </div>
           <Badge variant="outline" className="text-xs font-mono">
-            {filteredUsers.length} usuários
+            {formatMessage(t.auth.userList.usersCountLabel, { count: filteredUsers.length })}
           </Badge>
         </div>
 
         {isLoading ? (
           <div className="p-12 text-center text-xs text-muted-foreground flex items-center justify-center gap-2">
             <RefreshCw className="size-4 animate-spin text-primary" />
-            <span>Carregando usuários...</span>
+            <span>{t.auth.userList.loading}</span>
           </div>
         ) : filteredUsers.length === 0 ? (
           <div className="p-6">
@@ -211,12 +222,14 @@ export const UserListTab: React.FC<UserListTabProps> = ({
                   <Users className="size-4" />
                 </EmptyMedia>
                 <EmptyTitle>
-                  {users.length === 0 ? 'Nenhum usuário cadastrado' : 'Nenhum usuário encontrado'}
+                  {users.length === 0
+                    ? t.auth.userList.emptyTitle
+                    : t.auth.userList.noResultsTitle}
                 </EmptyTitle>
                 <EmptyDescription>
                   {users.length === 0
-                    ? 'Nenhum usuário cadastrado na aplicação ainda. Crie um novo usuário para começar.'
-                    : 'Nenhum usuário encontrado para a busca especificada.'}
+                    ? t.auth.userList.emptyDescription
+                    : t.auth.userList.noResultsDescription}
                 </EmptyDescription>
               </EmptyHeader>
             </Empty>
@@ -226,22 +239,22 @@ export const UserListTab: React.FC<UserListTabProps> = ({
             <TableHeader className="bg-muted/60">
               <TableRow>
                 <TableHead className="text-[11px] font-semibold text-muted-foreground uppercase">
-                  Usuário
+                  {t.auth.columns.user}
                 </TableHead>
                 <TableHead className="text-[11px] font-semibold text-muted-foreground uppercase">
-                  E-mail
+                  {t.auth.columns.email}
                 </TableHead>
                 <TableHead className="text-[11px] font-semibold text-muted-foreground uppercase">
-                  Função
+                  {t.auth.columns.role}
                 </TableHead>
                 <TableHead className="text-[11px] font-semibold text-muted-foreground uppercase">
-                  2FA
+                  {t.auth.columns.twoFactor}
                 </TableHead>
                 <TableHead className="text-[11px] font-semibold text-muted-foreground uppercase">
-                  Criado em
+                  {t.auth.columns.createdAt}
                 </TableHead>
                 <TableHead className="text-[11px] font-semibold text-muted-foreground uppercase text-right">
-                  Ações
+                  {t.auth.columns.actions}
                 </TableHead>
               </TableRow>
             </TableHeader>
@@ -254,7 +267,7 @@ export const UserListTab: React.FC<UserListTabProps> = ({
                         {user.name ? user.name.slice(0, 2).toUpperCase() : 'U'}
                       </div>
                       <div className="min-w-0">
-                        <p className="font-medium text-foreground truncate">{user.name || 'Sem nome'}</p>
+                        <p className="font-medium text-foreground truncate">{user.name || t.auth.noName}</p>
                         <p className="font-mono text-[10px] text-muted-foreground truncate">{user.id}</p>
                       </div>
                     </div>
@@ -264,7 +277,7 @@ export const UserListTab: React.FC<UserListTabProps> = ({
                     <div className="flex items-center gap-1.5">
                       <span className="truncate">{user.email}</span>
                       {user.emailVerified && (
-                        <span title="E-mail Verificado">
+                        <span title={t.auth.userList.emailVerified}>
                           <CheckCircle2 className="size-3 text-emerald-500 shrink-0" />
                         </span>
                       )}
@@ -274,9 +287,11 @@ export const UserListTab: React.FC<UserListTabProps> = ({
                   <TableCell className="py-2.5">
                     <button
                       type="button"
-                      aria-label={`Alternar função de ${user.name || user.email}`}
+                      aria-label={formatMessage(t.auth.userList.toggleRoleAria, {
+                        name: user.name || user.email,
+                      })}
                       onClick={() => handleToggleRole(user)}
-                      title="Clique para alternar entre user e admin"
+                      title={t.auth.userList.toggleRoleTitle}
                       className="cursor-pointer"
                     >
                       <Badge
@@ -293,7 +308,7 @@ export const UserListTab: React.FC<UserListTabProps> = ({
                   <TableCell className="py-2.5">
                     {user.twoFactorEnabled ? (
                       <Badge variant="outline" className="text-[10px] text-emerald-500 border-emerald-500/30 bg-emerald-500/10">
-                        Ativo
+                        {t.auth.statusActive}
                       </Badge>
                     ) : (
                       <span className="text-[11px] text-muted-foreground/60">—</span>
@@ -311,10 +326,10 @@ export const UserListTab: React.FC<UserListTabProps> = ({
                         size="sm"
                         onClick={() => setViewingSessionsUser(user)}
                         className="h-7 text-xs px-2 gap-1 cursor-pointer text-muted-foreground hover:text-foreground"
-                        title="Ver sessões ativas deste usuário"
+                        title={t.auth.userList.viewSessionsTitle}
                       >
                         <Laptop className="size-3.5" />
-                        <span>Sessões</span>
+                        <span>{t.auth.userList.sessions}</span>
                       </Button>
 
                       <Button
@@ -322,7 +337,7 @@ export const UserListTab: React.FC<UserListTabProps> = ({
                         size="icon"
                         onClick={() => setDeletingUser(user)}
                         className="size-7 text-muted-foreground hover:text-destructive cursor-pointer"
-                        title="Excluir usuário"
+                        title={t.auth.userList.deleteUser}
                       >
                         <Trash2 className="size-3.5" />
                       </Button>
@@ -339,46 +354,46 @@ export const UserListTab: React.FC<UserListTabProps> = ({
       <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Criar Novo Usuário</DialogTitle>
+            <DialogTitle>{t.auth.createUser.title}</DialogTitle>
             <DialogDescription>
-              Cadastre um novo usuário para sua aplicação. As senhas são criptografadas com segurança no Better Auth.
+              {t.auth.createUser.description}
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleCreateUser} className="space-y-3.5 py-2">
             <div className="space-y-1">
-              <label htmlFor="create-user-name" className="text-xs font-semibold text-foreground">Nome Completo</label>
+              <label htmlFor="create-user-name" className="text-xs font-semibold text-foreground">{t.auth.createUser.nameLabel}</label>
               <input
                 id="create-user-name"
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="ex: João Silva"
+                placeholder={t.auth.createUser.namePlaceholder}
                 required
                 className="w-full h-8.5 rounded-lg bg-muted/40 border border-border/70 px-3 text-xs text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
               />
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="create-user-email" className="text-xs font-semibold text-foreground">E-mail</label>
+              <label htmlFor="create-user-email" className="text-xs font-semibold text-foreground">{t.auth.createUser.emailLabel}</label>
               <input
                 id="create-user-email"
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="joao@exemplo.com"
+                placeholder={t.auth.createUser.emailPlaceholder}
                 required
                 className="w-full h-8.5 rounded-lg bg-muted/40 border border-border/70 px-3 text-xs text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
               />
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="create-user-password" className="text-xs font-semibold text-foreground">Senha Inicial</label>
+              <label htmlFor="create-user-password" className="text-xs font-semibold text-foreground">{t.auth.createUser.passwordLabel}</label>
               <input
                 id="create-user-password"
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Mínimo 8 caracteres"
+                placeholder={t.auth.createUser.passwordPlaceholder}
                 required
                 minLength={8}
                 className="w-full h-8.5 rounded-lg bg-muted/40 border border-border/70 px-3 text-xs text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
@@ -386,24 +401,24 @@ export const UserListTab: React.FC<UserListTabProps> = ({
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="create-user-role" className="text-xs font-semibold text-foreground">Função (Role)</label>
+              <label htmlFor="create-user-role" className="text-xs font-semibold text-foreground">{t.auth.createUser.roleLabel}</label>
               <select
                 id="create-user-role"
                 value={role}
                 onChange={(e) => setRole(e.target.value as any)}
                 className="w-full h-8.5 rounded-lg bg-muted/40 border border-border/70 px-2.5 text-xs text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
               >
-                <option value="user">Usuário Comum (user)</option>
-                <option value="admin">Administrador do App (admin)</option>
+                <option value="user">{t.auth.createUser.roleUser}</option>
+                <option value="admin">{t.auth.createUser.roleAdmin}</option>
               </select>
             </div>
 
             <DialogFooter className="pt-2">
               <Button type="button" variant="outline" onClick={() => setIsCreateOpen(false)}>
-                Cancelar
+                {t.auth.cancel}
               </Button>
               <Button type="submit" disabled={createUserMutation.isPending}>
-                {createUserMutation.isPending ? 'Criando...' : 'Criar Usuário'}
+                {createUserMutation.isPending ? t.auth.createUser.submitting : t.auth.createUser.submit}
               </Button>
             </DialogFooter>
           </form>
@@ -419,21 +434,25 @@ export const UserListTab: React.FC<UserListTabProps> = ({
           <DialogHeader>
             <div className="flex items-center gap-2">
               <Laptop className="size-4 text-primary" />
-              <DialogTitle>Sessões Ativas de {viewingSessionsUser?.name || viewingSessionsUser?.email}</DialogTitle>
+              <DialogTitle>
+                {formatMessage(t.auth.sessions.title, {
+                  name: viewingSessionsUser?.name || viewingSessionsUser?.email || '',
+                })}
+              </DialogTitle>
             </div>
             <DialogDescription>
-              Sessões com cookies seguros emitidas para este usuário. Você pode revogá-las a qualquer momento.
+              {t.auth.sessions.description}
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-2 py-2 max-h-[350px] overflow-y-auto">
             {loadingSessions ? (
               <div className="p-8 text-center text-xs text-muted-foreground">
-                Carregando sessões...
+                {t.auth.sessions.loading}
               </div>
             ) : userSessions.length === 0 ? (
               <div className="p-8 text-center text-xs text-muted-foreground">
-                Nenhuma sessão ativa encontrada para este usuário.
+                {t.auth.sessions.empty}
               </div>
             ) : (
               userSessions.map((s) => (
@@ -444,7 +463,7 @@ export const UserListTab: React.FC<UserListTabProps> = ({
                   <div className="space-y-1 min-w-0 pr-2">
                     <div className="flex items-center gap-2">
                       <span className="font-semibold text-foreground truncate max-w-[200px]">
-                        {s.userAgent || 'Navegador Web'}
+                        {s.userAgent || t.auth.sessions.unknownAgent}
                       </span>
                       {s.ipAddress && (
                         <Badge variant="outline" className="text-[10px] font-mono">
@@ -454,7 +473,9 @@ export const UserListTab: React.FC<UserListTabProps> = ({
                     </div>
                     <p className="text-[11px] text-muted-foreground flex items-center gap-1 font-mono">
                       <Clock className="size-3" />
-                      Expira em: {new Date(s.expiresAt).toLocaleString()}
+                      {formatMessage(t.auth.sessions.expiresAt, {
+                        date: new Date(s.expiresAt).toLocaleString(),
+                      })}
                     </p>
                   </div>
 
@@ -464,7 +485,7 @@ export const UserListTab: React.FC<UserListTabProps> = ({
                     onClick={() => handleRevokeSession(s.id)}
                     className="h-7 text-xs px-2 text-rose-500 hover:text-rose-600 hover:bg-rose-500/10 cursor-pointer shrink-0"
                   >
-                    Revogar
+                    {t.auth.sessions.revoke}
                   </Button>
                 </div>
               ))
@@ -473,7 +494,7 @@ export const UserListTab: React.FC<UserListTabProps> = ({
 
           <DialogFooter>
             <Button variant="outline" onClick={() => setViewingSessionsUser(null)}>
-              Fechar
+              {t.auth.close}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -488,22 +509,24 @@ export const UserListTab: React.FC<UserListTabProps> = ({
           <DialogHeader>
             <div className="flex items-center gap-2 text-destructive">
               <AlertCircle className="size-5" />
-              <DialogTitle>Excluir Usuário?</DialogTitle>
+              <DialogTitle>{t.auth.deleteUser.title}</DialogTitle>
             </div>
             <DialogDescription>
-              Tem certeza de que deseja excluir <strong>{deletingUser?.name || deletingUser?.email}</strong>? Todas as sessões, contas vinculadas e referências serão excluídas.
+              {t.auth.deleteUser.descriptionBefore}{' '}
+              <strong>{deletingUser?.name || deletingUser?.email}</strong>
+              {t.auth.deleteUser.descriptionAfter}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="mt-4">
             <Button variant="outline" onClick={() => setDeletingUser(null)}>
-              Cancelar
+              {t.auth.cancel}
             </Button>
             <Button
               variant="destructive"
               onClick={handleConfirmDelete}
               disabled={deleteUserMutation.isPending}
             >
-              {deleteUserMutation.isPending ? 'Excluindo...' : 'Confirmar Exclusão'}
+              {deleteUserMutation.isPending ? t.auth.deleteUser.deleting : t.auth.deleteUser.confirm}
             </Button>
           </DialogFooter>
         </DialogContent>

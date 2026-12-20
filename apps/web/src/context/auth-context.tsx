@@ -98,7 +98,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setIsAuthenticated(true);
         return true;
       }
-      setError('Chave de acesso inválida.');
+      setError(null); // a UI traduz o fallback (t.login.invalidKey)
       return false;
     } catch (err: any) {
       const msg = err.message || 'Falha ao autenticar com a chave informada.';
@@ -124,7 +124,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
         return true;
       }
-      setError('Credenciais de administrador inválidas.');
+      setError(null); // a UI traduz o fallback (t.login.invalidCredentials)
       return false;
     } catch (err: any) {
       const msg = err.message || 'Falha ao autenticar com as credenciais informadas.';

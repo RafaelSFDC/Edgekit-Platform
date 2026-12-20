@@ -20,9 +20,13 @@ const I18nContext = createContext<I18nContextValue | null>(null);
 
 function getInitialLocale(): Locale {
   if (typeof window !== 'undefined') {
-    const saved = localStorage.getItem(STORAGE_KEY) as Locale | null;
-    if (saved && (saved === 'en' || saved === 'pt-BR')) {
-      return saved;
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY) as Locale | null;
+      if (saved && (saved === 'en' || saved === 'pt-BR')) {
+        return saved;
+      }
+    } catch {
+      // storage bloqueado (iframe, modo restrito): usa o idioma do navegador
     }
 
     if (navigator.language && navigator.language.toLowerCase().startsWith('pt')) {
@@ -38,7 +42,11 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const setLocale = useCallback((newLocale: Locale) => {
     setLocaleState(newLocale);
     if (typeof window !== 'undefined') {
-      localStorage.setItem(STORAGE_KEY, newLocale);
+      try {
+        localStorage.setItem(STORAGE_KEY, newLocale);
+      } catch {
+        // storage indisponível: mantém a preferência só nesta sessão
+      }
       document.documentElement.lang = newLocale;
     }
   }, []);
@@ -64,4 +72,25 @@ export function useI18n() {
     throw new Error('useI18n must be used within an I18nProvider');
   }
   return context;
+}
+
+/**
+ * Variante segura para árvores que podem ficar FORA do I18nProvider (ex.: o
+ * fallback do ErrorBoundary global): sem provider, devolve o pt-BR.
+ */
+export function useOptionalI18n(): I18nContextValue {
+  return useContext(I18nContext) ?? { locale: 'pt-BR', setLocale: () => {}, t: ptBR };
+}
+
+/**
+ * Interpola parâmetros em uma mensagem traduzida: `formatMessage(t.x, { name })`
+ * substitui `{name}`. Placeholders sem valor permanecem intactos.
+ */
+export function formatMessage(
+  template: string,
+  params: Record<string, string | number> = {},
+): string {
+  return template.replace(/\{(\w+)\}/g, (match, key: string) =>
+    params[key] !== undefined ? String(params[key]) : match,
+  );
 }

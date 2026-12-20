@@ -76,17 +76,17 @@ export const SetupPage: React.FC = () => {
     const trimmedToken = setupToken.trim();
 
     if (!trimmedName || !trimmedEmail || !password) {
-      setError('Por favor, preencha todos os campos obrigatórios.');
+      setError(t.setup.requiredFields);
       return;
     }
 
     if (password.length < 8) {
-      setError('A senha do proprietário deve conter no mínimo 8 caracteres.');
+      setError(t.setup.passwordMinLength);
       return;
     }
 
     if (password !== confirmPassword) {
-      setError('A confirmação de senha não confere com a senha digitada.');
+      setError(t.setup.passwordMismatch);
       return;
     }
 
@@ -99,11 +99,11 @@ export const SetupPage: React.FC = () => {
         setupToken: trimmedToken || undefined,
       });
 
-      toast.success('Proprietário configurado com sucesso! Bem-vindo ao Edgekit Platform.');
+      toast.success(t.setup.success);
       await checkSetup();
       navigate({ to: '/' });
     } catch (err: any) {
-      const msg = err.message || 'Falha ao concluir o setup inicial da plataforma.';
+      const msg = err.message || t.setup.failure;
       setError(msg);
       toast.error(msg);
       // Pode ter perdido a corrida para outro setup: atualiza o estado da página.
@@ -134,7 +134,7 @@ export const SetupPage: React.FC = () => {
           size="icon-sm"
           onClick={toggleTheme}
           className="size-8 text-muted-foreground hover:text-foreground cursor-pointer"
-          aria-label="Alternar Tema"
+          aria-label={t.common.toggleTheme}
         >
           {resolvedTheme === 'dark' ? (
             <Moon className="size-4 text-primary" />
@@ -154,7 +154,7 @@ export const SetupPage: React.FC = () => {
             <h1 className="text-xl font-bold tracking-tight text-foreground">
               Edgekit <span className="text-orange-500">Platform</span>
             </h1>
-            <p className="text-xs text-muted-foreground mt-0.5">Setup Inicial & Registro do Proprietário (Owner)</p>
+            <p className="text-xs text-muted-foreground mt-0.5">{t.setup.pageSubtitle}</p>
           </div>
         </div>
 
@@ -194,7 +194,7 @@ export const SetupPage: React.FC = () => {
                       setName(e.target.value);
                       if (error) setError(null);
                     }}
-                    placeholder="ex: Alex Silva"
+                    placeholder={t.setup.namePlaceholder}
                     required
                     disabled={isSubmitting}
                     className="w-full h-9 pl-8 pr-3 rounded-lg bg-muted/50 border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
@@ -217,7 +217,7 @@ export const SetupPage: React.FC = () => {
                       setEmail(e.target.value);
                       if (error) setError(null);
                     }}
-                    placeholder="admin@seudominio.com"
+                    placeholder={t.setup.emailPlaceholder}
                     required
                     disabled={isSubmitting}
                     className="w-full h-9 pl-8 pr-3 rounded-lg bg-muted/50 border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
@@ -241,7 +241,7 @@ export const SetupPage: React.FC = () => {
                         setPassword(e.target.value);
                         if (error) setError(null);
                       }}
-                      placeholder="Mínimo 8 caracteres"
+                      placeholder={t.setup.passwordPlaceholder}
                       required
                       minLength={8}
                       disabled={isSubmitting}
@@ -249,7 +249,7 @@ export const SetupPage: React.FC = () => {
                     />
                     <button
                       type="button"
-                      aria-label="Toggle password visibility"
+                      aria-label={t.common.togglePasswordVisibility}
                       onClick={() => setShowPassword(!showPassword)}
                       tabIndex={-1}
                       className="absolute right-2 text-muted-foreground hover:text-foreground cursor-pointer focus:outline-hidden"
@@ -261,7 +261,7 @@ export const SetupPage: React.FC = () => {
 
                 <div>
                   <label htmlFor="setup-confirm-password" className="block text-xs font-medium text-foreground mb-1">
-                    Confirmar Senha <span className="text-rose-500">*</span>
+                    {t.setup.confirmPasswordLabel} <span className="text-rose-500">*</span>
                   </label>
                   <div className="relative flex items-center">
                     <Lock className="absolute left-2.5 size-3.5 text-muted-foreground pointer-events-none" />
@@ -273,7 +273,7 @@ export const SetupPage: React.FC = () => {
                         setConfirmPassword(e.target.value);
                         if (error) setError(null);
                       }}
-                      placeholder="Repita a senha"
+                      placeholder={t.setup.confirmPasswordPlaceholder}
                       required
                       minLength={8}
                       disabled={isSubmitting}
@@ -286,7 +286,7 @@ export const SetupPage: React.FC = () => {
               {/* SETUP_TOKEN (Opcional/Exigido se configurado) */}
               <div className="pt-1">
                 <label htmlFor="setup-token" className="block text-xs font-medium text-foreground mb-1">
-                  Setup Token (Opcional)
+                  {t.setup.tokenLabel}
                 </label>
                 <div className="relative flex items-center">
                   <KeyRound className="absolute left-2.5 size-3.5 text-muted-foreground pointer-events-none" />
@@ -298,13 +298,13 @@ export const SetupPage: React.FC = () => {
                       setSetupToken(e.target.value);
                       if (error) setError(null);
                     }}
-                    placeholder="ek_setup_... (se configurado nas variáveis de ambiente)"
+                    placeholder={t.setup.tokenPlaceholder}
                     disabled={isSubmitting}
                     className="w-full h-9 pl-8 pr-3 rounded-lg bg-muted/50 border border-border text-xs text-foreground placeholder:text-muted-foreground font-mono focus:outline-hidden focus:ring-1 focus:ring-primary"
                   />
                 </div>
                 <p className="text-[11px] text-muted-foreground mt-1">
-                  Exigido somente se o segredo <code>SETUP_TOKEN</code> foi adicionado à Cloudflare ou ao <code>.dev.vars</code>.
+                  {t.setup.tokenHintBefore}<code>SETUP_TOKEN</code>{t.setup.tokenHintAfterToken}<code>.dev.vars</code>{t.setup.tokenHintEnd}
                 </p>
               </div>
             </CardContent>
@@ -318,7 +318,7 @@ export const SetupPage: React.FC = () => {
                 {isSubmitting ? (
                   <>
                     <Loader2 className="size-3.5 animate-spin" />
-                    <span>Configurando Proprietário...</span>
+                    <span>{t.setup.submitting}</span>
                   </>
                 ) : (
                   <>

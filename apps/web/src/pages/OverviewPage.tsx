@@ -139,7 +139,7 @@ const { data, error } = await client
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold tracking-tight">Durable Objects</div>
-            <p className="text-xs text-muted-foreground mt-1">WebSockets com hibernação</p>
+            <p className="text-xs text-muted-foreground mt-1">{t.overview.websocketsHint}</p>
           </CardContent>
         </Card>
       </div>
@@ -152,7 +152,7 @@ const { data, error } = await client
             <CardTitle className="text-base">{t.overview.cloudflareResources}</CardTitle>
           </div>
           <CardDescription className="text-xs">
-            Verificação automática das primitivas e limites na infraestrutura edge da Cloudflare
+            {t.overview.resourcesSubtitle}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -167,7 +167,7 @@ const { data, error } = await client
                   </Badge>
                 </div>
                 <p className="text-xs text-muted-foreground mt-1">
-                  {features.d1Database?.details || 'Instância SQLite serverless nativa com replicação global.'}
+                  {features.d1Database?.details || t.overview.d1Details}
                 </p>
               </div>
             </div>
@@ -182,7 +182,7 @@ const { data, error } = await client
                   </Badge>
                 </div>
                 <p className="text-xs text-muted-foreground mt-1">
-                  {features.r2Storage?.details || 'Armazenamento de objetos compatível com S3 sem custos de tráfego.'}
+                  {features.r2Storage?.details || t.overview.r2Details}
                 </p>
               </div>
             </div>
@@ -197,7 +197,7 @@ const { data, error } = await client
                   </Badge>
                 </div>
                 <p className="text-xs text-muted-foreground mt-1">
-                  {features.realtimeDurableObjects?.details || 'Sessões com estado fortemente consistente e hibernação de WebSockets.'}
+                  {features.realtimeDurableObjects?.details || t.overview.realtimeDetails}
                 </p>
               </div>
             </div>
@@ -212,13 +212,13 @@ const { data, error } = await client
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-semibold">Workers for Platforms</span>
                   <Badge variant="outline" className="text-[10px] font-mono">
-                    {features.dynamicWorkers?.enabled ? 'Ativo' : 'Plano Pago Requerido'}
+                    {features.dynamicWorkers?.enabled ? t.overview.statusActive : t.overview.statusPaidRequired}
                   </Badge>
                 </div>
                 <p className="text-xs text-muted-foreground mt-1">
                   {features.dynamicWorkers?.upgradeNotice ||
                     features.dynamicWorkers?.details ||
-                    'Execução de código dinâmico sob demanda na borda.'}
+                    t.overview.dynamicWorkersDetails}
                 </p>
               </div>
             </div>

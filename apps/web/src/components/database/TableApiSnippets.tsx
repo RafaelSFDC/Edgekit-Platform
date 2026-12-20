@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { Copy, Check, Code2, Radio, Globe } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
+import { useI18n } from '@/i18n/context';
 
 interface TableApiSnippetsProps {
   tableName: string;
@@ -16,6 +17,7 @@ export const TableApiSnippets: React.FC<TableApiSnippetsProps> = ({
   anonKey = 'SUA_ANON_KEY',
   originUrl = typeof window !== 'undefined' ? window.location.origin : 'https://your-domain.com',
 }) => {
+  const { t } = useI18n();
   const [activeSnippet, setActiveSnippet] = useState<SnippetType>('sdk');
   const [copied, setCopied] = useState(false);
 
@@ -124,7 +126,7 @@ ws.onmessage = (event) => {
   const copyCode = () => {
     navigator.clipboard.writeText(snippets[activeSnippet]);
     setCopied(true);
-    toast.success('Snippet copiado com sucesso!');
+    toast.success(t.database.apiSnippets.snippetCopied);
     setTimeout(() => setCopied(false), 2000);
   };
 
@@ -200,7 +202,9 @@ ws.onmessage = (event) => {
           className="h-7 text-xs px-2.5 gap-1.5 cursor-pointer text-muted-foreground hover:text-foreground"
         >
           {copied ? <Check className="size-3 text-emerald-500" /> : <Copy className="size-3" />}
-          <span>{copied ? 'Copiado!' : 'Copiar'}</span>
+          <span>
+            {copied ? t.database.apiSnippets.copied : t.database.apiSnippets.copy}
+          </span>
         </Button>
       </div>
 

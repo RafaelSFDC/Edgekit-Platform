@@ -13,6 +13,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
+import { useI18n, formatMessage } from '@/i18n/context';
 import { fetchFunctionsList, invokeFunctionTest } from '../../services/api';
 
 interface FunctionItem {
@@ -23,6 +24,7 @@ interface FunctionItem {
 }
 
 export const FunctionsManagerTab: React.FC = () => {
+  const { t } = useI18n();
   const [functions, setFunctions] = useState<FunctionItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedFunction, setSelectedFunction] = useState<FunctionItem | null>(null);
@@ -44,11 +46,11 @@ export const FunctionsManagerTab: React.FC = () => {
         setTestMethod(list[0].methods[0] || 'GET');
       }
     } catch {
-      toast.error('Falha ao listar funções locais.');
+      toast.error(t.realtime.functions.listError);
     } finally {
       setIsLoading(false);
     }
-  }, [selectedFunction]);
+  }, [selectedFunction, t]);
 
   useEffect(() => {
     void loadFunctions();
@@ -83,12 +85,12 @@ export const FunctionsManagerTab: React.FC = () => {
       setExecutionResult(res);
 
       if (res.ok) {
-        toast.success(`Função executada com sucesso em ${elapsed}ms!`);
+        toast.success(formatMessage(t.realtime.functions.executeSuccess, { ms: elapsed }));
       } else {
-        toast.error(`Função respondeu com status ${res.status}`);
+        toast.error(formatMessage(t.realtime.functions.executeStatusError, { status: res.status }));
       }
     } catch (err: any) {
-      toast.error(err.message || 'Erro ao invocar função.');
+      toast.error(err.message || t.realtime.functions.invokeError);
     } finally {
       setIsExecuting(false);
     }
@@ -99,7 +101,7 @@ export const FunctionsManagerTab: React.FC = () => {
     navigator.clipboard.writeText(fullUrl);
     setCopiedEndpoint(true);
     setTimeout(() => setCopiedEndpoint(false), 2000);
-    toast.success('URL do endpoint copiada!');
+    toast.success(t.realtime.functions.urlCopied);
   };
 
   return (
@@ -110,7 +112,7 @@ export const FunctionsManagerTab: React.FC = () => {
           <div className="flex items-center gap-2">
             <Code2 className="size-4 text-orange-500" />
             <span className="text-xs font-semibold text-foreground">
-              Edge Functions Locais ({functions.length})
+              {formatMessage(t.realtime.functions.localTitle, { count: functions.length })}
             </span>
           </div>
           <Button
@@ -119,7 +121,7 @@ export const FunctionsManagerTab: React.FC = () => {
             onClick={loadFunctions}
             disabled={isLoading}
             className="size-7 cursor-pointer"
-            title="Recarregar Funções"
+            title={t.realtime.functions.reload}
           >
             <RefreshCw className={`size-3.5 ${isLoading ? 'animate-spin' : ''}`} />
           </Button>
@@ -128,11 +130,11 @@ export const FunctionsManagerTab: React.FC = () => {
         <div className="flex-1 p-2 space-y-1.5 overflow-y-auto">
           {isLoading ? (
             <div className="p-4 text-center text-xs text-muted-foreground">
-              Carregando funções locais...
+              {t.realtime.functions.loading}
             </div>
           ) : functions.length === 0 ? (
             <div className="p-6 text-center text-xs text-muted-foreground">
-              Nenhuma função local encontrada em <code className="font-mono">functions/</code>.
+              {t.realtime.functions.emptyBefore} <code className="font-mono">functions/</code>{t.realtime.functions.emptyAfter}
             </div>
           ) : (
             functions.map((fn) => {
@@ -171,7 +173,7 @@ export const FunctionsManagerTab: React.FC = () => {
         </div>
 
         <div className="p-3 border-t border-border/70 bg-muted/20 text-[11px] text-muted-foreground">
-          Declaradas em <code className="font-mono text-foreground">functions/&lt;name&gt;/index.ts</code>
+          {t.realtime.functions.declaredIn} <code className="font-mono text-foreground">functions/&lt;name&gt;/index.ts</code>
         </div>
       </div>
 
@@ -180,7 +182,7 @@ export const FunctionsManagerTab: React.FC = () => {
         {!selectedFunction ? (
           <div className="flex flex-col items-center justify-center h-full text-center p-8 text-muted-foreground">
             <Sparkles className="size-8 text-muted-foreground/40 mb-2" />
-            <p className="text-xs font-medium">Selecione uma função à esquerda para inspecionar e testar.</p>
+            <p className="text-xs font-medium">{t.realtime.functions.selectPrompt}</p>
           </div>
         ) : (
           <div className="flex flex-col h-full">
@@ -203,7 +205,7 @@ export const FunctionsManagerTab: React.FC = () => {
                   className="h-7 text-xs gap-1.5 cursor-pointer font-mono"
                 >
                   {copiedEndpoint ? <Check className="size-3 text-emerald-500" /> : <Copy className="size-3" />}
-                  <span>{copiedEndpoint ? 'Copiado!' : selectedFunction.endpoint}</span>
+                  <span>{copiedEndpoint ? t.realtime.functions.copied : selectedFunction.endpoint}</span>
                 </Button>
               </div>
 
@@ -218,7 +220,7 @@ export const FunctionsManagerTab: React.FC = () => {
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
                     <Terminal className="size-3.5 text-primary" />
-                    Console de Teste da Função
+                    {t.realtime.functions.testConsole}
                   </span>
 
                   <div className="flex items-center gap-2">
@@ -240,7 +242,7 @@ export const FunctionsManagerTab: React.FC = () => {
                       className="h-7 px-3 text-xs gap-1.5 cursor-pointer bg-orange-600 hover:bg-orange-500 text-white"
                     >
                       <Play className="size-3 fill-current" />
-                      <span>{isExecuting ? 'Invocando...' : 'Invocar Função'}</span>
+                      <span>{isExecuting ? t.realtime.functions.invoking : t.realtime.functions.invoke}</span>
                     </Button>
                   </div>
                 </div>
@@ -248,7 +250,7 @@ export const FunctionsManagerTab: React.FC = () => {
                 {testMethod !== 'GET' && (
                   <div className="space-y-1">
                     <div className="text-[11px] font-medium text-muted-foreground">
-                      Corpo da Requisição (JSON / Texto)
+                      {t.realtime.functions.requestBody}
                     </div>
                     <textarea
                       value={testBody}
@@ -266,7 +268,7 @@ export const FunctionsManagerTab: React.FC = () => {
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-semibold text-foreground">
-                        Resposta da Execução
+                        {t.realtime.functions.executionResponse}
                       </span>
                       <Badge
                         variant="outline"
@@ -276,7 +278,7 @@ export const FunctionsManagerTab: React.FC = () => {
                             : 'text-destructive bg-destructive/10 border-destructive/20 font-mono text-[10px]'
                         }
                       >
-                        Status: {executionResult.status}
+                        {formatMessage(t.realtime.functions.status, { status: executionResult.status })}
                       </Badge>
                       {executionTime !== null && (
                         <Badge variant="outline" className="text-[10px] font-mono text-muted-foreground gap-1">

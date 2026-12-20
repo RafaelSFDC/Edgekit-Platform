@@ -11,6 +11,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
+import { useI18n, formatMessage } from '@/i18n/context';
 
 export interface ColumnDef {
   name: string;
@@ -37,6 +38,7 @@ export const CreateTableDialog: React.FC<CreateTableDialogProps> = ({
   availableTables = [],
   onCreateTable,
 }) => {
+  const { t } = useI18n();
   const [tableName, setTableName] = useState('');
   const [columns, setColumns] = useState<ColumnDef[]>([
     { name: 'id', type: 'TEXT', primaryKey: true, notNull: true },
@@ -61,7 +63,7 @@ export const CreateTableDialog: React.FC<CreateTableDialogProps> = ({
 
   const handleRemoveColumn = (index: number) => {
     if (columns.length <= 1) {
-      toast.error('A tabela deve possuir ao menos uma coluna.');
+      toast.error(t.database.createTable.minOneColumn);
       return;
     }
     if (expandedFkIndex === index) setExpandedFkIndex(null);
@@ -103,7 +105,7 @@ export const CreateTableDialog: React.FC<CreateTableDialogProps> = ({
     e.preventDefault();
     const cleanName = tableName.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_');
     if (!cleanName) {
-      toast.error('Informe um nome válido para a tabela.');
+      toast.error(t.database.createTable.invalidName);
       return;
     }
 
@@ -119,7 +121,7 @@ export const CreateTableDialog: React.FC<CreateTableDialogProps> = ({
       });
 
     if (validCols.length === 0) {
-      toast.error('Adicione ao menos uma coluna válida.');
+      toast.error(t.database.createTable.addValidColumn);
       return;
     }
 
@@ -129,7 +131,7 @@ export const CreateTableDialog: React.FC<CreateTableDialogProps> = ({
         name: cleanName,
         columns: validCols,
       });
-      toast.success(`Tabela "${cleanName}" criada com sucesso no Cloudflare D1!`);
+      toast.success(formatMessage(t.database.createTable.created, { table: cleanName }));
       onOpenChange(false);
       setTableName('');
       setColumns([
@@ -145,7 +147,7 @@ export const CreateTableDialog: React.FC<CreateTableDialogProps> = ({
       ]);
       setExpandedFkIndex(null);
     } catch (err: any) {
-      toast.error(err.message || 'Falha ao criar tabela.');
+      toast.error(err.message || t.database.createTable.createFailed);
     } finally {
       setIsSubmitting(false);
     }
@@ -159,10 +161,10 @@ export const CreateTableDialog: React.FC<CreateTableDialogProps> = ({
             <div className="size-7 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
               <Database className="size-4" />
             </div>
-            <DialogTitle>Criar Nova Tabela (D1)</DialogTitle>
+            <DialogTitle>{t.database.createTable.dialogTitle}</DialogTitle>
           </div>
           <DialogDescription>
-            Defina o nome da tabela, tipos de dados e relações declarativas (Foreign Keys).
+            {t.database.createTable.dialogDescription}
           </DialogDescription>
         </DialogHeader>
 
@@ -170,14 +172,14 @@ export const CreateTableDialog: React.FC<CreateTableDialogProps> = ({
           {/* Table Name */}
           <div className="space-y-1.5">
             <label htmlFor="new-table-name" className="text-xs font-semibold text-foreground">
-              Nome da Tabela
+              {t.database.createTable.tableNameLabel}
             </label>
             <input
               id="new-table-name"
               type="text"
               value={tableName}
               onChange={(e) => setTableName(e.target.value)}
-              placeholder="ex: posts, tasks, produtos"
+              placeholder={t.database.createTable.tableNamePlaceholder}
               required
               className="w-full h-8.5 rounded-lg bg-muted/40 border border-border/70 px-3 text-xs text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-1 focus:ring-primary font-mono"
             />
@@ -186,7 +188,7 @@ export const CreateTableDialog: React.FC<CreateTableDialogProps> = ({
           {/* Columns Section */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-foreground">Definição de Colunas & Relações</span>
+              <span className="text-xs font-semibold text-foreground">{t.database.createTable.columnsSection}</span>
               <Button
                 type="button"
                 variant="outline"
@@ -195,7 +197,7 @@ export const CreateTableDialog: React.FC<CreateTableDialogProps> = ({
                 className="h-7 text-xs px-2 gap-1 cursor-pointer"
               >
                 <Plus className="size-3" />
-                <span>Adicionar Coluna</span>
+                <span>{t.database.createTable.addColumn}</span>
               </Button>
             </div>
 
@@ -210,7 +212,7 @@ export const CreateTableDialog: React.FC<CreateTableDialogProps> = ({
                       type="text"
                       value={col.name}
                       onChange={(e) => handleColumnChange(idx, 'name', e.target.value)}
-                      placeholder="nome_coluna"
+                      placeholder={t.database.createTable.columnNamePlaceholder}
                       className="flex-1 h-7.5 rounded-md bg-muted/60 border border-border/70 px-2 text-xs font-mono text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
                     />
 
@@ -256,7 +258,7 @@ export const CreateTableDialog: React.FC<CreateTableDialogProps> = ({
                           ? 'bg-blue-500/15 border-blue-500/40 text-blue-500 hover:bg-blue-500/20'
                           : 'bg-muted/50 border-border/70 text-muted-foreground hover:text-foreground'
                       }`}
-                      title="Configurar Chave Estrangeira / Relação"
+                      title={t.database.createTable.configureFk}
                     >
                       <Link2 className="size-3" />
                       <span>FK</span>
@@ -278,7 +280,7 @@ export const CreateTableDialog: React.FC<CreateTableDialogProps> = ({
                       size="icon"
                       onClick={() => handleRemoveColumn(idx)}
                       className="size-7 text-muted-foreground hover:text-destructive cursor-pointer shrink-0"
-                      title="Remover coluna"
+                      title={t.database.createTable.removeColumn}
                     >
                       <Trash2 className="size-3.5" />
                     </Button>
@@ -288,24 +290,24 @@ export const CreateTableDialog: React.FC<CreateTableDialogProps> = ({
                   {expandedFkIndex === idx && (
                     <div className="p-2.5 bg-muted/50 border-t border-border/60 flex flex-wrap items-center gap-3">
                       <div className="flex items-center gap-1.5">
-                        <span className="text-[11px] text-muted-foreground">Aponta para tabela:</span>
+                        <span className="text-[11px] text-muted-foreground">{t.database.createTable.referencesTable}</span>
                         <input
                           type="text"
                           value={col.references?.table || ''}
                           onChange={(e) => handleFkChange(idx, 'table', e.target.value)}
-                          placeholder="ex: users, orders"
+                          placeholder={t.database.createTable.referencesTablePlaceholder}
                           list={`tables-list-${idx}`}
                           className="h-7 w-32 rounded bg-background border border-border px-2 text-xs font-mono text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
                         />
                         <datalist id={`tables-list-${idx}`}>
-                          {availableTables.map((t) => (
-                            <option key={t} value={t} />
+                          {availableTables.map((tbl) => (
+                            <option key={tbl} value={tbl} />
                           ))}
                         </datalist>
                       </div>
 
                       <div className="flex items-center gap-1.5">
-                        <span className="text-[11px] text-muted-foreground">Coluna:</span>
+                        <span className="text-[11px] text-muted-foreground">{t.database.createTable.columnLabel}</span>
                         <input
                           type="text"
                           value={col.references?.column || 'id'}
@@ -339,7 +341,7 @@ export const CreateTableDialog: React.FC<CreateTableDialogProps> = ({
                           }}
                           className="text-[10px] text-rose-500 hover:underline cursor-pointer ml-auto"
                         >
-                          Limpar FK
+                          {t.database.createTable.clearFk}
                         </button>
                       )}
                     </div>
@@ -356,10 +358,10 @@ export const CreateTableDialog: React.FC<CreateTableDialogProps> = ({
               onClick={() => onOpenChange(false)}
               disabled={isSubmitting}
             >
-              Cancelar
+              {t.database.createTable.cancel}
             </Button>
             <Button type="submit" disabled={isSubmitting} className="cursor-pointer">
-              {isSubmitting ? 'Criando...' : 'Criar Tabela'}
+              {isSubmitting ? t.database.createTable.creating : t.database.createTable.createTable}
             </Button>
           </DialogFooter>
         </form>

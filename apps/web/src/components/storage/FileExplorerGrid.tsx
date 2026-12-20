@@ -27,6 +27,7 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 import { toast } from 'sonner';
+import { useI18n, formatMessage } from '@/i18n/context';
 import { SignedUrlDialog } from './SignedUrlDialog';
 
 interface FileExplorerGridProps {
@@ -63,6 +64,7 @@ export const FileExplorerGrid: React.FC<FileExplorerGridProps> = ({
   onRefresh,
   onDeleteFile,
 }) => {
+  const { t } = useI18n();
   const [searchTerm, setSearchTerm] = useState('');
   const [deletingKey, setDeletingKey] = useState<string | null>(null);
   const [signedUrlTargetKey, setSignedUrlTargetKey] = useState<string | null>(null);
@@ -82,7 +84,7 @@ export const FileExplorerGrid: React.FC<FileExplorerGridProps> = ({
     const url = `${window.location.origin}/api/v1/storage/${encodeURIComponent(bucket)}/file/${encodeURIComponent(key)}`;
     navigator.clipboard.writeText(url);
     setCopiedKey(key);
-    toast.success('URL direta copiada com sucesso!');
+    toast.success(t.storage.explorer.copySuccess);
     setTimeout(() => setCopiedKey(null), 1500);
   };
 
@@ -90,10 +92,10 @@ export const FileExplorerGrid: React.FC<FileExplorerGridProps> = ({
     if (!deletingKey) return;
     try {
       await onDeleteFile(deletingKey);
-      toast.success(`Arquivo "${deletingKey}" excluído do R2 com sucesso!`);
+      toast.success(formatMessage(t.storage.explorer.deleteSuccess, { key: deletingKey }));
       setDeletingKey(null);
     } catch (err: any) {
-      toast.error(err.message || 'Falha ao excluir arquivo.');
+      toast.error(err.message || t.storage.explorer.deleteError);
     }
   };
 
@@ -107,7 +109,7 @@ export const FileExplorerGrid: React.FC<FileExplorerGridProps> = ({
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Pesquisar arquivos por nome ou chave..."
+            placeholder={t.storage.explorer.searchPlaceholder}
             className="w-full h-8 pl-8 pr-2.5 rounded-lg bg-muted/40 border border-border/70 text-xs text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-1 focus:ring-primary font-mono"
           />
         </div>
@@ -119,7 +121,7 @@ export const FileExplorerGrid: React.FC<FileExplorerGridProps> = ({
           className="h-8 text-xs px-2.5 gap-1.5 cursor-pointer text-muted-foreground hover:text-foreground self-end sm:self-auto"
         >
           <RefreshCw className={`size-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-          <span>Atualizar Arquivos</span>
+          <span>{t.storage.explorer.refresh}</span>
         </Button>
       </div>
 
@@ -129,24 +131,24 @@ export const FileExplorerGrid: React.FC<FileExplorerGridProps> = ({
           <div className="flex items-center gap-2">
             <HardDrive className="size-4 text-purple-500" />
             <h3 className="text-xs font-semibold text-foreground">
-              Arquivos em <code className="text-primary font-mono">{bucket}</code>
+              {t.storage.explorer.filesInBucket} <code className="text-primary font-mono">{bucket}</code>
             </h3>
           </div>
           <Badge variant="outline" className="text-xs font-mono">
-            {filteredFiles.length} arquivo(s)
+            {formatMessage(t.storage.explorer.filesCount, { count: filteredFiles.length })}
           </Badge>
         </div>
 
         {isLoading ? (
           <div className="p-12 text-center text-xs text-muted-foreground flex items-center justify-center gap-2">
             <RefreshCw className="size-4 animate-spin text-primary" />
-            <span>Carregando arquivos do R2...</span>
+            <span>{t.storage.explorer.loading}</span>
           </div>
         ) : filteredFiles.length === 0 ? (
           <div className="p-12 text-center text-xs text-muted-foreground">
             {files.length === 0
-              ? `O bucket "${bucket}" está vazio. Faça upload do primeiro arquivo acima!`
-              : 'Nenhum arquivo encontrado para a busca.'}
+              ? formatMessage(t.storage.explorer.bucketEmpty, { bucket })
+              : t.storage.explorer.noSearchResults}
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -154,22 +156,22 @@ export const FileExplorerGrid: React.FC<FileExplorerGridProps> = ({
               <thead className="bg-muted/60 border-b border-border/70">
                 <tr>
                   <th className="px-3.5 py-2.5 text-[11px] font-semibold text-muted-foreground uppercase">
-                    Nome / Chave
+                    {t.storage.explorer.columnName}
                   </th>
                   <th className="px-3.5 py-2.5 text-[11px] font-semibold text-muted-foreground uppercase">
-                    Tamanho
+                    {t.storage.explorer.columnSize}
                   </th>
                   <th className="px-3.5 py-2.5 text-[11px] font-semibold text-muted-foreground uppercase">
-                    MIME Type
+                    {t.storage.explorer.columnMimeType}
                   </th>
                   <th className="px-3.5 py-2.5 text-[11px] font-semibold text-muted-foreground uppercase">
-                    Visibilidade
+                    {t.storage.explorer.columnVisibility}
                   </th>
                   <th className="px-3.5 py-2.5 text-[11px] font-semibold text-muted-foreground uppercase">
-                    Data
+                    {t.storage.explorer.columnDate}
                   </th>
                   <th className="px-3.5 py-2.5 text-[11px] font-semibold text-muted-foreground uppercase text-right">
-                    Ações
+                    {t.storage.explorer.columnActions}
                   </th>
                 </tr>
               </thead>
@@ -208,12 +210,12 @@ export const FileExplorerGrid: React.FC<FileExplorerGridProps> = ({
                         {isPub ? (
                           <Badge variant="outline" className="text-[10px] text-blue-500 border-blue-500/30 bg-blue-500/10 gap-1">
                             <Globe className="size-2.5" />
-                            Público
+                            {t.storage.explorer.public}
                           </Badge>
                         ) : (
                           <Badge variant="outline" className="text-[10px] text-amber-500 border-amber-500/30 bg-amber-500/10 gap-1">
                             <Lock className="size-2.5" />
-                            Privado
+                            {t.storage.explorer.private}
                           </Badge>
                         )}
                       </td>
@@ -230,7 +232,7 @@ export const FileExplorerGrid: React.FC<FileExplorerGridProps> = ({
                             size="icon"
                             onClick={() => handleCopyDirectUrl(file.key)}
                             className="size-7 text-muted-foreground hover:text-foreground cursor-pointer"
-                            title="Copiar URL direta"
+                            title={t.storage.explorer.copyUrl}
                           >
                             {copiedKey === file.key ? (
                               <Check className="size-3.5 text-emerald-500" />
@@ -245,7 +247,7 @@ export const FileExplorerGrid: React.FC<FileExplorerGridProps> = ({
                             size="icon"
                             onClick={() => setSignedUrlTargetKey(file.key)}
                             className="size-7 text-muted-foreground hover:text-primary cursor-pointer"
-                            title="Gerar URL assinada com expiração"
+                            title={t.storage.explorer.signedUrl}
                           >
                             <KeyRound className="size-3.5" />
                           </Button>
@@ -256,7 +258,7 @@ export const FileExplorerGrid: React.FC<FileExplorerGridProps> = ({
                               variant="ghost"
                               size="icon"
                               className="size-7 text-muted-foreground hover:text-foreground cursor-pointer"
-                              title="Baixar ou abrir arquivo"
+                              title={t.storage.explorer.download}
                             >
                               <Download className="size-3.5" />
                             </Button>
@@ -268,7 +270,7 @@ export const FileExplorerGrid: React.FC<FileExplorerGridProps> = ({
                             size="icon"
                             onClick={() => setDeletingKey(file.key)}
                             className="size-7 text-muted-foreground hover:text-destructive cursor-pointer"
-                            title="Excluir arquivo"
+                            title={t.storage.explorer.delete}
                           >
                             <Trash2 className="size-3.5" />
                           </Button>
@@ -294,17 +296,17 @@ export const FileExplorerGrid: React.FC<FileExplorerGridProps> = ({
       <Dialog open={Boolean(deletingKey)} onOpenChange={() => setDeletingKey(null)}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
-            <DialogTitle>Excluir Arquivo?</DialogTitle>
+            <DialogTitle>{t.storage.explorer.deleteDialog.title}</DialogTitle>
             <DialogDescription>
-              O arquivo <strong className="font-mono text-foreground">{deletingKey}</strong> será removido permanentemente do Cloudflare R2.
+              {t.storage.explorer.deleteDialog.descriptionBefore} <strong className="font-mono text-foreground">{deletingKey}</strong> {t.storage.explorer.deleteDialog.descriptionAfter}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="mt-4">
             <Button variant="outline" onClick={() => setDeletingKey(null)}>
-              Cancelar
+              {t.storage.explorer.deleteDialog.cancel}
             </Button>
             <Button variant="destructive" onClick={confirmDelete}>
-              Confirmar Exclusão
+              {t.storage.explorer.deleteDialog.confirm}
             </Button>
           </DialogFooter>
         </DialogContent>

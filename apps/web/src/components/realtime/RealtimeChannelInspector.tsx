@@ -10,6 +10,7 @@ import {
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
+import { useI18n, formatMessage } from '@/i18n/context';
 import type { RealtimeMessage } from '@/types';
 
 interface RealtimeChannelInspectorProps {
@@ -29,10 +30,9 @@ export const RealtimeChannelInspector: React.FC<RealtimeChannelInspectorProps> =
   clearMessages,
   triggerBroadcast,
 }) => {
+  const { t } = useI18n();
   const [eventName, setEventName] = useState('edgekit:ping');
-  const [payloadText, setPayloadText] = useState(
-    '{\n  "message": "Olá mundo em tempo real!",\n  "sender": "Admin"\n}',
-  );
+  const [payloadText, setPayloadText] = useState(t.realtime.inspector.defaultPayload);
   const [sending, setSending] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -48,9 +48,9 @@ export const RealtimeChannelInspector: React.FC<RealtimeChannelInspectorProps> =
 
     try {
       await triggerBroadcast(eventName, parsed);
-      toast.success('Mensagem de broadcast transmitida com sucesso!');
+      toast.success(t.realtime.inspector.broadcastSuccess);
     } catch (err: any) {
-      toast.error(err.message || 'Falha ao transmitir broadcast.');
+      toast.error(err.message || t.realtime.inspector.broadcastError);
     } finally {
       setSending(false);
     }
@@ -61,7 +61,7 @@ export const RealtimeChannelInspector: React.FC<RealtimeChannelInspectorProps> =
       typeof payload === 'object' ? JSON.stringify(payload, null, 2) : String(payload),
     );
     setCopiedId(id);
-    toast.success('Payload copiado para a área de transferência.');
+    toast.success(t.realtime.inspector.copySuccess);
     setTimeout(() => setCopiedId(null), 2000);
   };
 
@@ -72,30 +72,30 @@ export const RealtimeChannelInspector: React.FC<RealtimeChannelInspectorProps> =
         <CardHeader className="pb-3 border-b border-border/50">
           <div className="flex items-center gap-2">
             <Radio className="size-4 text-primary animate-pulse" />
-            <CardTitle className="text-sm font-semibold">Disparar Broadcast</CardTitle>
+            <CardTitle className="text-sm font-semibold">{t.realtime.inspector.broadcastTitle}</CardTitle>
           </div>
         </CardHeader>
         <CardContent className="space-y-4 pt-4">
           <div>
             <label htmlFor="broadcast-channel-input" className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">
-              Canal (Channel)
+              {t.realtime.inspector.channelLabel}
             </label>
             <input
               id="broadcast-channel-input"
               type="text"
               value={channel}
               onChange={(e) => setChannel(e.target.value)}
-              placeholder="ex: global, chat-1, db:users"
+              placeholder={t.realtime.inspector.channelPlaceholder}
               className="w-full px-3 py-2 bg-muted/40 border border-border/80 rounded-lg text-xs font-mono text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
             />
             <p className="text-[11px] text-muted-foreground mt-1">
-              Roteado deterministicamente para Cloudflare Durable Objects.
+              {t.realtime.inspector.channelHint}
             </p>
           </div>
 
           <div>
             <label htmlFor="broadcast-event-input" className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">
-              Nome do Evento (Event)
+              {t.realtime.inspector.eventLabel}
             </label>
             <input
               id="broadcast-event-input"
@@ -108,7 +108,7 @@ export const RealtimeChannelInspector: React.FC<RealtimeChannelInspectorProps> =
 
           <div>
             <label htmlFor="broadcast-payload-input" className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">
-              Dados da Mensagem (Payload JSON)
+              {t.realtime.inspector.payloadLabel}
             </label>
             <textarea
               id="broadcast-payload-input"
@@ -125,7 +125,7 @@ export const RealtimeChannelInspector: React.FC<RealtimeChannelInspectorProps> =
             className="w-full gap-1.5 text-xs h-9 cursor-pointer"
           >
             <Send className="size-3.5" />
-            {sending ? 'Transmitindo...' : 'Enviar Broadcast'}
+            {sending ? t.realtime.inspector.sending : t.realtime.inspector.send}
           </Button>
         </CardContent>
       </Card>
@@ -136,7 +136,7 @@ export const RealtimeChannelInspector: React.FC<RealtimeChannelInspectorProps> =
           <div className="flex items-center gap-2">
             <Activity className="size-4 text-emerald-500" />
             <span className="text-xs font-semibold text-foreground tracking-wide">
-              Stream de Mensagens ao Vivo ({messages.length})
+              {formatMessage(t.realtime.inspector.liveStream, { count: messages.length })}
             </span>
           </div>
           <Button
@@ -147,7 +147,7 @@ export const RealtimeChannelInspector: React.FC<RealtimeChannelInspectorProps> =
             className="gap-1 text-xs h-7 text-muted-foreground hover:text-foreground cursor-pointer"
           >
             <Trash2 className="size-3" />
-            Limpar Feed
+            {t.realtime.clearFeed}
           </Button>
         </CardHeader>
         <CardContent className="p-3 flex-1 overflow-y-auto space-y-2.5">
@@ -155,7 +155,7 @@ export const RealtimeChannelInspector: React.FC<RealtimeChannelInspectorProps> =
             <div className="h-full flex flex-col items-center justify-center text-center p-8 text-muted-foreground gap-2">
               <Activity className="size-8 opacity-25" />
               <span className="text-xs">
-                Aguardando eventos em tempo real no canal "{channel}" via Cloudflare Durable Objects...
+                {formatMessage(t.realtime.inspector.waiting, { channel })}
               </span>
             </div>
           ) : (
@@ -181,7 +181,7 @@ export const RealtimeChannelInspector: React.FC<RealtimeChannelInspectorProps> =
                       type="button"
                       onClick={() => copyPayload(m.id, m.payload)}
                       className="text-muted-foreground hover:text-foreground transition-colors p-1"
-                      title="Copiar JSON"
+                      title={t.realtime.inspector.copyJson}
                     >
                       {copiedId === m.id ? (
                         <Check className="size-3 text-emerald-500" />

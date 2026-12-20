@@ -75,28 +75,28 @@ export const LoginPage: React.FC = () => {
     if (mode === 'credentials') {
       const cleanEmail = email.trim().toLowerCase();
       if (!cleanEmail || !password) {
-        setLocalError('Informe seu e-mail e senha de administrador.');
+        setLocalError(t.login.missingCredentials);
         return;
       }
       const success = await loginWithCredentials({ email: cleanEmail, password });
       if (success) {
-        toast.success('Autenticado com sucesso na sessão administrativa!');
+        toast.success(t.login.successAdmin);
       } else {
-        const msg = authError || 'Credenciais de administrador inválidas.';
+        const msg = authError || t.login.invalidCredentials;
         setLocalError(msg);
         toast.error(msg);
       }
     } else {
       const trimmed = passkey.trim();
       if (!trimmed) {
-        setLocalError('Informe a Chave de Acesso (Service Role Key).');
+        setLocalError(t.login.missingKey);
         return;
       }
       const success = await login(trimmed);
       if (success) {
-        toast.success('Autenticado com sucesso via Service Role Key!');
+        toast.success(t.login.successKey);
       } else {
-        const msg = authError || 'Chave de acesso inválida.';
+        const msg = authError || t.login.invalidKey;
         setLocalError(msg);
         toast.error(msg);
       }
@@ -126,7 +126,7 @@ export const LoginPage: React.FC = () => {
           size="icon-sm"
           onClick={toggleTheme}
           className="size-8 text-muted-foreground hover:text-foreground cursor-pointer"
-          aria-label="Alternar Tema"
+          aria-label={t.common.toggleTheme}
         >
           {resolvedTheme === 'dark' ? (
             <Moon className="size-4 text-primary" />
@@ -146,7 +146,7 @@ export const LoginPage: React.FC = () => {
             <h1 className="text-xl font-bold tracking-tight text-foreground">
               Edgekit <span className="text-orange-500">Platform</span>
             </h1>
-            <p className="text-xs text-muted-foreground mt-0.5">Cloudflare Serverless BaaS Studio</p>
+            <p className="text-xs text-muted-foreground mt-0.5">{t.login.brandTagline}</p>
           </div>
         </div>
 
@@ -155,13 +155,13 @@ export const LoginPage: React.FC = () => {
           <div className="p-3 rounded-lg border border-orange-500/30 bg-orange-500/10 flex items-center justify-between text-xs">
             <div className="flex items-center gap-2 text-orange-500 font-medium">
               <ShieldAlert className="size-4 shrink-0" />
-              <span>Instância não inicializada</span>
+              <span>{t.login.setupPending}</span>
             </div>
             <Link
               to="/setup"
               className="px-2.5 py-1 rounded-md bg-orange-600 hover:bg-orange-500 text-white font-medium text-[11px] transition-colors"
             >
-              Fazer Setup Inicial &rarr;
+              {t.login.goSetup}
             </Link>
           </div>
         )}
@@ -175,7 +175,7 @@ export const LoginPage: React.FC = () => {
                   <CardTitle className="text-base">{t.login.title}</CardTitle>
                   <CardDescription className="text-xs mt-0.5">
                     {mode === 'credentials'
-                      ? 'Acesso administrativo seguro com cookie HttpOnly.'
+                      ? t.login.credentialsSubtitle
                       : t.login.subtitle}
                   </CardDescription>
                 </div>
@@ -196,7 +196,7 @@ export const LoginPage: React.FC = () => {
                   }`}
                 >
                   <Users className="size-3.5" />
-                  <span>Equipe / Admin</span>
+                  <span>{t.login.modeAdmin}</span>
                 </button>
                 <button
                   type="button"
@@ -211,7 +211,7 @@ export const LoginPage: React.FC = () => {
                   }`}
                 >
                   <KeyRound className="size-3.5" />
-                  <span>Service Key</span>
+                  <span>{t.login.modeServiceKey}</span>
                 </button>
               </div>
             </CardHeader>
@@ -239,7 +239,7 @@ export const LoginPage: React.FC = () => {
                           setEmail(e.target.value);
                           if (localError) setLocalError(null);
                         }}
-                        placeholder="admin@empresa.com"
+                        placeholder={t.login.emailPlaceholder}
                         disabled={isLoggingIn}
                         className="w-full h-9 pl-8 pr-3 rounded-lg bg-muted/50 border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
                       />
@@ -259,13 +259,13 @@ export const LoginPage: React.FC = () => {
                           setPassword(e.target.value);
                           if (localError) setLocalError(null);
                         }}
-                        placeholder="Sua senha de administrador"
+                        placeholder={t.login.passwordPlaceholder}
                         disabled={isLoggingIn}
                         className="w-full h-9 pl-8 pr-9 rounded-lg bg-muted/50 border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
                       />
                       <button
                         type="button"
-                        aria-label="Toggle password visibility"
+                        aria-label={t.common.togglePasswordVisibility}
                         onClick={() => setShowPassword(!showPassword)}
                         tabIndex={-1}
                         className="absolute right-2.5 text-muted-foreground hover:text-foreground cursor-pointer focus:outline-hidden"
@@ -289,13 +289,13 @@ export const LoginPage: React.FC = () => {
                         setPasskey(e.target.value);
                         if (localError) setLocalError(null);
                       }}
-                      placeholder="ek_sec_... (Service Role Key)"
+                      placeholder={t.login.apiKeyPlaceholder}
                       disabled={isLoggingIn}
                       className="w-full h-9 pl-8 pr-9 rounded-lg bg-muted/50 border border-border text-xs text-foreground placeholder:text-muted-foreground font-mono focus:outline-hidden focus:ring-1 focus:ring-primary"
                     />
                     <button
                       type="button"
-                      aria-label="Toggle password visibility"
+                      aria-label={t.common.togglePasswordVisibility}
                       onClick={() => setShowPassword(!showPassword)}
                       tabIndex={-1}
                       className="absolute right-2.5 text-muted-foreground hover:text-foreground cursor-pointer focus:outline-hidden"
@@ -304,7 +304,7 @@ export const LoginPage: React.FC = () => {
                     </button>
                   </div>
                   <p className="text-[11px] text-muted-foreground mt-1">
-                    Utilizada em deploys locais ou automações via CI/CD.
+                    {t.login.passkeyHint}
                   </p>
                 </div>
               )}
@@ -338,7 +338,7 @@ export const LoginPage: React.FC = () => {
                     to="/setup"
                     className="text-xs text-orange-500 hover:text-orange-400 font-medium underline underline-offset-4"
                   >
-                    Primeira instalação? Clique aqui para realizar o Setup.
+                    {t.login.setupLink}
                   </Link>
                 </div>
               )}

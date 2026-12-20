@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { useI18n, formatMessage } from '@/i18n/context';
 import type { D1TableInfo } from '../../types';
 
 interface TableListSidebarProps {
@@ -28,10 +29,11 @@ export const TableListSidebar: React.FC<TableListSidebarProps> = ({
   onOpenDrop,
   isSystemTable,
 }) => {
+  const { t } = useI18n();
   const [filterText, setFilterText] = useState('');
 
-  const filteredTables = tables.filter((t) =>
-    t.name.toLowerCase().includes(filterText.toLowerCase()),
+  const filteredTables = tables.filter((tbl) =>
+    tbl.name.toLowerCase().includes(filterText.toLowerCase()),
   );
 
   return (
@@ -44,8 +46,10 @@ export const TableListSidebar: React.FC<TableListSidebarProps> = ({
               <Database className="size-4" />
             </div>
             <div>
-              <h3 className="text-xs font-semibold text-foreground">Tabelas D1</h3>
-              <p className="text-[10px] text-muted-foreground">{tables.length} tabelas disponíveis</p>
+              <h3 className="text-xs font-semibold text-foreground">{t.database.sidebar.d1Tables}</h3>
+              <p className="text-[10px] text-muted-foreground">
+                {formatMessage(t.database.sidebar.tablesAvailable, { count: tables.length })}
+              </p>
             </div>
           </div>
           <Button
@@ -54,7 +58,7 @@ export const TableListSidebar: React.FC<TableListSidebarProps> = ({
             className="h-7 text-xs px-2.5 gap-1.5 cursor-pointer bg-primary hover:bg-primary/90 text-primary-foreground"
           >
             <Plus className="size-3.5" />
-            <span>Nova</span>
+            <span>{t.database.sidebar.newTable}</span>
           </Button>
         </div>
 
@@ -65,7 +69,7 @@ export const TableListSidebar: React.FC<TableListSidebarProps> = ({
             type="text"
             value={filterText}
             onChange={(e) => setFilterText(e.target.value)}
-            placeholder="Filtrar tabelas..."
+            placeholder={t.database.sidebar.filterTables}
             className="w-full h-7.5 pl-8 pr-2.5 rounded-lg bg-muted/50 border border-border/70 text-xs text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
           />
         </div>
@@ -75,7 +79,7 @@ export const TableListSidebar: React.FC<TableListSidebarProps> = ({
       <div className="flex-1 overflow-y-auto p-1.5 space-y-0.5">
         {filteredTables.length === 0 ? (
           <div className="p-4 text-center text-xs text-muted-foreground">
-            Nenhuma tabela encontrada.
+            {t.database.sidebar.noTablesFound}
           </div>
         ) : (
           filteredTables.map((tbl) => {
@@ -115,7 +119,7 @@ export const TableListSidebar: React.FC<TableListSidebarProps> = ({
                   {!isSys && (
                     <button
                       type="button"
-                      aria-label="Excluir tabela"
+                      aria-label={t.database.sidebar.dropTableAria}
                       onClick={() => onOpenDrop(tbl.name)}
                       className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1 text-muted-foreground hover:text-destructive transition-opacity cursor-pointer rounded-sm hover:bg-destructive/10"
                     >

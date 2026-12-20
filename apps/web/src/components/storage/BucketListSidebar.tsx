@@ -19,6 +19,7 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 import { toast } from 'sonner';
+import { useI18n, formatMessage } from '@/i18n/context';
 
 interface BucketListSidebarProps {
   buckets: any[];
@@ -35,6 +36,7 @@ export const BucketListSidebar: React.FC<BucketListSidebarProps> = ({
   onCreateBucket,
   onUpdateBucket,
 }) => {
+  const { t } = useI18n();
   const [filterText, setFilterText] = useState('');
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [newBucketName, setNewBucketName] = useState('');
@@ -66,7 +68,7 @@ export const BucketListSidebar: React.FC<BucketListSidebarProps> = ({
     e.preventDefault();
     const cleanName = newBucketName.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_');
     if (!cleanName) {
-      toast.error('Informe um nome válido para o bucket.');
+      toast.error(t.storage.buckets.invalidName);
       return;
     }
 
@@ -79,12 +81,12 @@ export const BucketListSidebar: React.FC<BucketListSidebarProps> = ({
         readRule: newIsPublic ? 'public' : 'authenticated',
         writeRule: 'authenticated',
       });
-      toast.success(`Bucket "${cleanName}" criado com sucesso!`);
+      toast.success(formatMessage(t.storage.buckets.createSuccess, { name: cleanName }));
       setIsCreateOpen(false);
       setNewBucketName('');
       onSelectBucket(cleanName);
     } catch (err: any) {
-      toast.error(err.message || 'Falha ao criar bucket.');
+      toast.error(err.message || t.storage.buckets.createError);
     }
   };
 
@@ -99,10 +101,10 @@ export const BucketListSidebar: React.FC<BucketListSidebarProps> = ({
         readRule: editReadRule,
         writeRule: editWriteRule,
       });
-      toast.success(`Políticas do bucket "${editingBucket.name}" atualizadas!`);
+      toast.success(formatMessage(t.storage.buckets.updateSuccess, { name: editingBucket.name }));
       setEditingBucket(null);
     } catch (err: any) {
-      toast.error(err.message || 'Falha ao atualizar políticas.');
+      toast.error(err.message || t.storage.buckets.updateError);
     }
   };
 
@@ -116,8 +118,8 @@ export const BucketListSidebar: React.FC<BucketListSidebarProps> = ({
               <HardDrive className="size-4" />
             </div>
             <div>
-              <h3 className="text-xs font-semibold text-foreground">Buckets R2</h3>
-              <p className="text-[10px] text-muted-foreground">{buckets.length} bucket(s)</p>
+              <h3 className="text-xs font-semibold text-foreground">{t.storage.buckets.title}</h3>
+              <p className="text-[10px] text-muted-foreground">{formatMessage(t.storage.buckets.count, { count: buckets.length })}</p>
             </div>
           </div>
           <Button
@@ -126,7 +128,7 @@ export const BucketListSidebar: React.FC<BucketListSidebarProps> = ({
             className="h-7 text-xs px-2.5 gap-1.5 cursor-pointer bg-primary hover:bg-primary/90 text-primary-foreground"
           >
             <Plus className="size-3.5" />
-            <span>Novo</span>
+            <span>{t.storage.buckets.new}</span>
           </Button>
         </div>
 
@@ -137,7 +139,7 @@ export const BucketListSidebar: React.FC<BucketListSidebarProps> = ({
             type="text"
             value={filterText}
             onChange={(e) => setFilterText(e.target.value)}
-            placeholder="Filtrar buckets..."
+            placeholder={t.storage.buckets.filterPlaceholder}
             className="w-full h-7.5 pl-8 pr-2.5 rounded-lg bg-muted/50 border border-border/70 text-xs text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
           />
         </div>
@@ -147,7 +149,7 @@ export const BucketListSidebar: React.FC<BucketListSidebarProps> = ({
       <div className="flex-1 overflow-y-auto p-1.5 space-y-0.5">
         {filteredBuckets.length === 0 ? (
           <div className="p-4 text-center text-xs text-muted-foreground">
-            Nenhum bucket encontrado.
+            {t.storage.buckets.empty}
           </div>
         ) : (
           filteredBuckets.map((b) => {
@@ -181,12 +183,12 @@ export const BucketListSidebar: React.FC<BucketListSidebarProps> = ({
                     variant="outline"
                     className="text-[9px] px-1 py-0 h-4 border-border/70 text-muted-foreground uppercase"
                   >
-                    {isPub ? 'Público' : 'Privado'}
+                    {isPub ? t.storage.buckets.public : t.storage.buckets.private}
                   </Badge>
 
                   <button
                     type="button"
-                    aria-label={`Configurar políticas do bucket ${b.name}`}
+                    aria-label={formatMessage(t.storage.buckets.configurePolicies, { name: b.name })}
                     onClick={(e) => handleOpenEdit(b, e)}
                     className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1 text-muted-foreground hover:text-foreground transition-opacity cursor-pointer rounded-sm hover:bg-muted"
                   >
@@ -203,27 +205,27 @@ export const BucketListSidebar: React.FC<BucketListSidebarProps> = ({
       <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Criar Novo Bucket R2</DialogTitle>
+            <DialogTitle>{t.storage.createBucket.title}</DialogTitle>
             <DialogDescription>
-              Configure o nome e os limites de armazenamento para este bucket no Cloudflare R2.
+              {t.storage.createBucket.description}
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={submitCreate} className="space-y-3.5 py-2">
             <div className="space-y-1">
-              <label htmlFor="create-bucket-name" className="text-xs font-semibold text-foreground">Nome do Bucket</label>
+              <label htmlFor="create-bucket-name" className="text-xs font-semibold text-foreground">{t.storage.createBucket.nameLabel}</label>
               <input
                 id="create-bucket-name"
                 type="text"
                 value={newBucketName}
                 onChange={(e) => setNewBucketName(e.target.value)}
-                placeholder="ex: avatars, documentos, notas-fiscais"
+                placeholder={t.storage.createBucket.namePlaceholder}
                 required
                 className="w-full h-8.5 rounded-lg bg-muted/40 border border-border/70 px-3 text-xs text-foreground font-mono focus:outline-hidden focus:ring-1 focus:ring-primary"
               />
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="create-bucket-max-size" className="text-xs font-semibold text-foreground">Tamanho Máximo por Arquivo (MB)</label>
+              <label htmlFor="create-bucket-max-size" className="text-xs font-semibold text-foreground">{t.storage.createBucket.maxSizeLabel}</label>
               <input
                 id="create-bucket-max-size"
                 type="number"
@@ -236,13 +238,13 @@ export const BucketListSidebar: React.FC<BucketListSidebarProps> = ({
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="create-bucket-mimes" className="text-xs font-semibold text-foreground">MIME Types Permitidos (separados por vírgula)</label>
+              <label htmlFor="create-bucket-mimes" className="text-xs font-semibold text-foreground">{t.storage.createBucket.mimeTypesLabel}</label>
               <input
                 id="create-bucket-mimes"
                 type="text"
                 value={newMimeTypes}
                 onChange={(e) => setNewMimeTypes(e.target.value)}
-                placeholder="* ou image/*, application/pdf"
+                placeholder={t.storage.createBucket.mimeTypesPlaceholder}
                 className="w-full h-8.5 rounded-lg bg-muted/40 border border-border/70 px-3 text-xs text-foreground font-mono focus:outline-hidden focus:ring-1 focus:ring-primary"
               />
             </div>
@@ -256,15 +258,15 @@ export const BucketListSidebar: React.FC<BucketListSidebarProps> = ({
                 className="rounded-sm accent-primary cursor-pointer"
               />
               <label htmlFor="create-bucket-public" className="text-xs text-foreground cursor-pointer select-none">
-                Bucket Público (arquivos acessíveis por qualquer visitante sem assinatura)
+                {t.storage.createBucket.publicLabel}
               </label>
             </div>
 
             <DialogFooter className="pt-2">
               <Button type="button" variant="outline" onClick={() => setIsCreateOpen(false)}>
-                Cancelar
+                {t.storage.createBucket.cancel}
               </Button>
-              <Button type="submit">Criar Bucket</Button>
+              <Button type="submit">{t.storage.createBucket.submit}</Button>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -276,10 +278,10 @@ export const BucketListSidebar: React.FC<BucketListSidebarProps> = ({
           <DialogHeader>
             <div className="flex items-center gap-2">
               <Shield className="size-4 text-purple-500" />
-              <DialogTitle>Políticas do Bucket "{editingBucket?.name}"</DialogTitle>
+              <DialogTitle>{formatMessage(t.storage.policies.title, { name: editingBucket?.name ?? '' })}</DialogTitle>
             </div>
             <DialogDescription>
-              Ajuste regras de acesso, tamanho e segurança para este bucket.
+              {t.storage.policies.description}
             </DialogDescription>
           </DialogHeader>
 
@@ -293,12 +295,12 @@ export const BucketListSidebar: React.FC<BucketListSidebarProps> = ({
                 className="rounded-sm accent-primary cursor-pointer"
               />
               <label htmlFor="edit-bucket-public" className="text-xs text-foreground cursor-pointer select-none">
-                Visibilidade Pública (Permite acesso sem autenticação)
+                {t.storage.policies.publicLabel}
               </label>
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="edit-bucket-max-size" className="text-xs font-semibold text-foreground">Limite por Arquivo (MB)</label>
+              <label htmlFor="edit-bucket-max-size" className="text-xs font-semibold text-foreground">{t.storage.policies.maxSizeLabel}</label>
               <input
                 id="edit-bucket-max-size"
                 type="number"
@@ -311,37 +313,37 @@ export const BucketListSidebar: React.FC<BucketListSidebarProps> = ({
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="edit-bucket-read-rule" className="text-xs font-semibold text-foreground">Regra de Leitura</label>
+              <label htmlFor="edit-bucket-read-rule" className="text-xs font-semibold text-foreground">{t.storage.policies.readRuleLabel}</label>
               <select
                 id="edit-bucket-read-rule"
                 value={editReadRule}
                 onChange={(e) => setEditReadRule(e.target.value)}
                 className="w-full h-8.5 rounded-lg bg-muted/40 border border-border/70 px-2.5 text-xs text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
               >
-                <option value="public">Público (Qualquer visitante ou app)</option>
-                <option value="authenticated">Autenticado (Apenas usuários logados)</option>
-                <option value="service_only">Apenas Service Role / Admin</option>
+                <option value="public">{t.storage.policies.readRulePublic}</option>
+                <option value="authenticated">{t.storage.policies.readRuleAuthenticated}</option>
+                <option value="service_only">{t.storage.policies.readRuleServiceOnly}</option>
               </select>
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="edit-bucket-write-rule" className="text-xs font-semibold text-foreground">Regra de Escrita (Upload)</label>
+              <label htmlFor="edit-bucket-write-rule" className="text-xs font-semibold text-foreground">{t.storage.policies.writeRuleLabel}</label>
               <select
                 id="edit-bucket-write-rule"
                 value={editWriteRule}
                 onChange={(e) => setEditWriteRule(e.target.value)}
                 className="w-full h-8.5 rounded-lg bg-muted/40 border border-border/70 px-2.5 text-xs text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
               >
-                <option value="authenticated">Autenticado (Usuários logados)</option>
-                <option value="service_only">Apenas Service Role / Admin</option>
+                <option value="authenticated">{t.storage.policies.writeRuleAuthenticated}</option>
+                <option value="service_only">{t.storage.policies.writeRuleServiceOnly}</option>
               </select>
             </div>
 
             <DialogFooter className="pt-2">
               <Button type="button" variant="outline" onClick={() => setEditingBucket(null)}>
-                Cancelar
+                {t.storage.policies.cancel}
               </Button>
-              <Button type="submit">Salvar Políticas</Button>
+              <Button type="submit">{t.storage.policies.submit}</Button>
             </DialogFooter>
           </form>
         </DialogContent>

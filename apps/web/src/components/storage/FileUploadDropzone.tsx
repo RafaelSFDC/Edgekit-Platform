@@ -2,6 +2,7 @@ import React, { useState, useRef } from 'react';
 import { UploadCloud, Folder, File, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
+import { useI18n, formatMessage } from '@/i18n/context';
 
 interface FileUploadDropzoneProps {
   bucket: string;
@@ -14,6 +15,7 @@ export const FileUploadDropzone: React.FC<FileUploadDropzoneProps> = ({
   isUploading,
   onUpload,
 }) => {
+  const { t } = useI18n();
   const [isDragOver, setIsDragOver] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [pathPrefix, setPathPrefix] = useState('');
@@ -51,9 +53,9 @@ export const FileUploadDropzone: React.FC<FileUploadDropzoneProps> = ({
       setSelectedFile(null);
       setPathPrefix('');
       if (fileInputRef.current) fileInputRef.current.value = '';
-      toast.success(`Arquivo "${selectedFile.name}" enviado com sucesso para "${bucket}"!`);
+      toast.success(formatMessage(t.storage.upload.success, { name: selectedFile.name, bucket }));
     } catch (err: any) {
-      toast.error(err.message || 'Falha ao enviar arquivo.');
+      toast.error(err.message || t.storage.upload.error);
     }
   };
 
@@ -90,10 +92,10 @@ export const FileUploadDropzone: React.FC<FileUploadDropzoneProps> = ({
           </div>
           <div>
             <p className="text-xs font-semibold text-foreground">
-              Arraste e solte arquivos aqui ou clique para selecionar
+              {t.storage.upload.dropTitle}
             </p>
             <p className="text-[11px] text-muted-foreground mt-0.5">
-              Upload direto no Cloudflare R2 para o bucket <strong className="font-mono text-foreground">{bucket}</strong>
+              {t.storage.upload.dropSubtitlePrefix} <strong className="font-mono text-foreground">{bucket}</strong>
             </p>
           </div>
         </button>
@@ -129,7 +131,7 @@ export const FileUploadDropzone: React.FC<FileUploadDropzoneProps> = ({
                 type="text"
                 value={pathPrefix}
                 onChange={(e) => setPathPrefix(e.target.value)}
-                placeholder="Pasta opcional (ex: imagens, relatorios)..."
+                placeholder={t.storage.upload.pathPlaceholder}
                 className="w-full h-8 pl-8 pr-2.5 rounded-lg bg-muted/40 border border-border/70 text-xs text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-1 focus:ring-primary font-mono"
               />
             </div>
@@ -140,7 +142,7 @@ export const FileUploadDropzone: React.FC<FileUploadDropzoneProps> = ({
               className="h-8 text-xs px-3.5 gap-1.5 cursor-pointer bg-primary hover:bg-primary/90 text-primary-foreground shadow-xs shrink-0"
             >
               <UploadCloud className="size-3.5" />
-              <span>{isUploading ? 'Enviando...' : 'Iniciar Upload'}</span>
+              <span>{isUploading ? t.storage.uploading : t.storage.upload.start}</span>
             </Button>
           </div>
         </div>

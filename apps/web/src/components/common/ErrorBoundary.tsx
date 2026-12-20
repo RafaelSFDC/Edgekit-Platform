@@ -2,6 +2,7 @@ import React, { Component, type ErrorInfo, type ReactNode } from 'react';
 import { AlertCircle, RefreshCw, Home, Copy, Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/card';
+import { useOptionalI18n } from '@/i18n/context';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -62,6 +63,8 @@ interface ErrorFallbackProps {
 }
 
 export const ErrorFallback: React.FC<ErrorFallbackProps> = ({ error, resetErrorBoundary }) => {
+  // Pode renderizar acima do I18nProvider (boundary global): nunca lança
+  const { t } = useOptionalI18n();
   const [copied, setCopied] = React.useState(false);
 
   const errorMessage =
@@ -71,7 +74,7 @@ export const ErrorFallback: React.FC<ErrorFallbackProps> = ({ error, resetErrorB
         ? error
         : error
           ? String(error)
-          : 'Ocorreu um erro inesperado na interface.';
+          : t.errorBoundary.unexpected;
   const errorStack = error instanceof Error ? error.stack || '' : '';
 
   const copyDetails = () => {
@@ -91,10 +94,10 @@ export const ErrorFallback: React.FC<ErrorFallbackProps> = ({ error, resetErrorB
             </div>
             <div>
               <CardTitle className="text-base text-foreground font-semibold">
-                Ops! Algo deu errado no Dashboard
+                {t.errorBoundary.title}
               </CardTitle>
               <CardDescription className="text-xs mt-0.5">
-                Uma falha inesperada foi capturada pelo sistema de proteção do Edgekit Platform.
+                {t.errorBoundary.description}
               </CardDescription>
             </div>
           </div>
@@ -108,7 +111,7 @@ export const ErrorFallback: React.FC<ErrorFallbackProps> = ({ error, resetErrorB
           {errorStack && (
             <div className="space-y-1">
               <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                Rastreamento Técnico (Stack Trace)
+                {t.errorBoundary.stackTrace}
               </span>
               <pre className="p-2.5 rounded-lg bg-muted/60 border border-border/80 text-[10px] font-mono text-muted-foreground max-h-36 overflow-x-auto overflow-y-auto select-all">
                 {errorStack}
@@ -125,7 +128,7 @@ export const ErrorFallback: React.FC<ErrorFallbackProps> = ({ error, resetErrorB
             className="text-xs gap-1.5 h-8 text-muted-foreground hover:text-foreground cursor-pointer"
           >
             {copied ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5" />}
-            <span>{copied ? 'Copiado!' : 'Copiar Erro'}</span>
+            <span>{copied ? t.errorBoundary.copied : t.errorBoundary.copyError}</span>
           </Button>
 
           <div className="flex items-center gap-2">
@@ -138,7 +141,7 @@ export const ErrorFallback: React.FC<ErrorFallbackProps> = ({ error, resetErrorB
               className="text-xs gap-1.5 h-8 cursor-pointer"
             >
               <Home className="size-3.5" />
-              <span>Início</span>
+              <span>{t.errorBoundary.home}</span>
             </Button>
 
             <Button
@@ -147,7 +150,7 @@ export const ErrorFallback: React.FC<ErrorFallbackProps> = ({ error, resetErrorB
               className="text-xs gap-1.5 h-8 cursor-pointer bg-primary hover:bg-primary/90 text-primary-foreground"
             >
               <RefreshCw className="size-3.5" />
-              <span>Tentar Novamente</span>
+              <span>{t.errorBoundary.retry}</span>
             </Button>
           </div>
         </CardFooter>

@@ -19,6 +19,7 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 import { toast } from 'sonner';
+import { useI18n, formatMessage } from '@/i18n/context';
 import {
   useOrganizationsQuery,
   useCreateOrganizationMutation,
@@ -32,6 +33,7 @@ interface OrganizationsTabProps {
 }
 
 export const OrganizationsTab: React.FC<OrganizationsTabProps> = ({ allUsers }) => {
+  const { t } = useI18n();
   const [searchTerm, setSearchTerm] = useState('');
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [orgName, setOrgName] = useState('');
@@ -74,7 +76,7 @@ export const OrganizationsTab: React.FC<OrganizationsTabProps> = ({ allUsers }) 
   const handleCreateOrg = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!orgName.trim() || !orgSlug.trim()) {
-      toast.error('Informe o nome e o slug da organização.');
+      toast.error(t.auth.organizations.nameSlugRequired);
       return;
     }
 
@@ -83,20 +85,20 @@ export const OrganizationsTab: React.FC<OrganizationsTabProps> = ({ allUsers }) 
         name: orgName.trim(),
         slug: orgSlug.trim().toLowerCase(),
       });
-      toast.success('Organização criada com sucesso!');
+      toast.success(t.auth.organizations.createdSuccess);
       setIsCreateOpen(false);
       setOrgName('');
       setOrgSlug('');
       refetch();
     } catch (err: any) {
-      toast.error(err.message || 'Falha ao criar organização.');
+      toast.error(err.message || t.auth.organizations.createError);
     }
   };
 
   const handleAddMember = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newMemberUserId) {
-      toast.error('Selecione um usuário para adicionar à organização.');
+      toast.error(t.auth.members.selectUserRequired);
       return;
     }
 
@@ -105,23 +107,23 @@ export const OrganizationsTab: React.FC<OrganizationsTabProps> = ({ allUsers }) 
         userId: newMemberUserId,
         role: newMemberRole,
       });
-      toast.success('Membro adicionado à organização com sucesso!');
+      toast.success(t.auth.members.addedSuccess);
       setNewMemberUserId('');
       refetchMembers();
       refetch();
     } catch (err: any) {
-      toast.error(err.message || 'Falha ao adicionar membro.');
+      toast.error(err.message || t.auth.members.addMemberError);
     }
   };
 
   const handleRemoveMember = async (userId: string) => {
     try {
       await removeMemberMutation.mutateAsync(userId);
-      toast.success('Membro removido da organização!');
+      toast.success(t.auth.members.removedSuccess);
       refetchMembers();
       refetch();
     } catch (err: any) {
-      toast.error(err.message || 'Falha ao remover membro.');
+      toast.error(err.message || t.auth.members.removeMemberError);
     }
   };
 
@@ -135,7 +137,7 @@ export const OrganizationsTab: React.FC<OrganizationsTabProps> = ({ allUsers }) 
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Buscar por nome ou slug..."
+            placeholder={t.auth.organizations.searchPlaceholder}
             className="w-full h-8 pl-8 pr-2.5 rounded-lg bg-muted/40 border border-border/70 text-xs text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
           />
         </div>
@@ -146,10 +148,10 @@ export const OrganizationsTab: React.FC<OrganizationsTabProps> = ({ allUsers }) 
             size="sm"
             onClick={() => refetch()}
             className="h-8 text-xs px-2.5 gap-1.5 cursor-pointer text-muted-foreground hover:text-foreground"
-            title="Atualizar lista de organizações"
+            title={t.auth.organizations.refreshTitle}
           >
             <RefreshCw className={`size-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-            <span>Atualizar</span>
+            <span>{t.auth.refresh}</span>
           </Button>
 
           <Button
@@ -158,7 +160,7 @@ export const OrganizationsTab: React.FC<OrganizationsTabProps> = ({ allUsers }) 
             className="h-8 text-xs px-3 gap-1.5 cursor-pointer bg-primary hover:bg-primary/90 text-primary-foreground shadow-xs"
           >
             <Plus className="size-3.5" />
-            <span>Nova Organização</span>
+            <span>{t.auth.organizations.newOrg}</span>
           </Button>
         </div>
       </div>
@@ -168,23 +170,23 @@ export const OrganizationsTab: React.FC<OrganizationsTabProps> = ({ allUsers }) 
         <div className="p-3.5 border-b border-border/70 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Building2 className="size-4 text-primary" />
-            <h3 className="text-xs font-semibold text-foreground">Organizações & Times Multi-tenant</h3>
+            <h3 className="text-xs font-semibold text-foreground">{t.auth.organizations.listTitle}</h3>
           </div>
           <Badge variant="outline" className="text-xs font-mono">
-            {filteredOrgs.length} organizações
+            {formatMessage(t.auth.organizations.countLabel, { count: filteredOrgs.length })}
           </Badge>
         </div>
 
         {isLoading ? (
           <div className="p-12 text-center text-xs text-muted-foreground flex items-center justify-center gap-2">
             <RefreshCw className="size-4 animate-spin text-primary" />
-            <span>Carregando organizações...</span>
+            <span>{t.auth.organizations.loading}</span>
           </div>
         ) : filteredOrgs.length === 0 ? (
           <div className="p-12 text-center text-xs text-muted-foreground">
             {orgs.length === 0
-              ? 'Nenhuma organização cadastrada ainda. Crie a primeira para isolamento B2B multi-tenant!'
-              : 'Nenhuma organização encontrada para a pesquisa.'}
+              ? t.auth.organizations.empty
+              : t.auth.organizations.noResults}
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -192,19 +194,19 @@ export const OrganizationsTab: React.FC<OrganizationsTabProps> = ({ allUsers }) 
               <thead className="bg-muted/60 border-b border-border/70">
                 <tr>
                   <th className="px-3.5 py-2.5 text-[11px] font-semibold text-muted-foreground uppercase">
-                    Organização
+                    {t.auth.columns.organization}
                   </th>
                   <th className="px-3.5 py-2.5 text-[11px] font-semibold text-muted-foreground uppercase">
-                    Slug
+                    {t.auth.columns.slug}
                   </th>
                   <th className="px-3.5 py-2.5 text-[11px] font-semibold text-muted-foreground uppercase">
-                    Membros
+                    {t.auth.columns.members}
                   </th>
                   <th className="px-3.5 py-2.5 text-[11px] font-semibold text-muted-foreground uppercase">
-                    Criada em
+                    {t.auth.columns.orgCreatedAt}
                   </th>
                   <th className="px-3.5 py-2.5 text-[11px] font-semibold text-muted-foreground uppercase text-right">
-                    Ações
+                    {t.auth.columns.actions}
                   </th>
                 </tr>
               </thead>
@@ -232,7 +234,9 @@ export const OrganizationsTab: React.FC<OrganizationsTabProps> = ({ allUsers }) 
                     <td className="px-3.5 py-2.5">
                       <Badge variant="outline" className="text-[10px] gap-1 font-mono">
                         <Users className="size-2.5" />
-                        {org.memberCount ?? 0} membros
+                        {formatMessage(t.auth.organizations.membersCount, {
+                          count: org.memberCount ?? 0,
+                        })}
                       </Badge>
                     </td>
 
@@ -248,7 +252,7 @@ export const OrganizationsTab: React.FC<OrganizationsTabProps> = ({ allUsers }) 
                         className="h-7 text-xs px-2.5 gap-1.5 cursor-pointer text-muted-foreground hover:text-foreground"
                       >
                         <Users className="size-3.5" />
-                        <span>Gerenciar Membros</span>
+                        <span>{t.auth.organizations.manageMembers}</span>
                       </Button>
                     </td>
                   </tr>
@@ -263,33 +267,33 @@ export const OrganizationsTab: React.FC<OrganizationsTabProps> = ({ allUsers }) 
       <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Criar Nova Organização</DialogTitle>
+            <DialogTitle>{t.auth.createOrg.title}</DialogTitle>
             <DialogDescription>
-              Organizações fornecem isolamento nativo de dados entre diferentes empresas ou equipes na sua aplicação.
+              {t.auth.createOrg.description}
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleCreateOrg} className="space-y-3.5 py-2">
             <div className="space-y-1">
-              <label htmlFor="create-org-name" className="text-xs font-semibold text-foreground">Nome da Organização</label>
+              <label htmlFor="create-org-name" className="text-xs font-semibold text-foreground">{t.auth.createOrg.nameLabel}</label>
               <input
                 id="create-org-name"
                 type="text"
                 value={orgName}
                 onChange={(e) => handleNameChange(e.target.value)}
-                placeholder="ex: Acme Corp"
+                placeholder={t.auth.createOrg.namePlaceholder}
                 required
                 className="w-full h-8.5 rounded-lg bg-muted/40 border border-border/70 px-3 text-xs text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
               />
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="create-org-slug" className="text-xs font-semibold text-foreground">Slug Identificador</label>
+              <label htmlFor="create-org-slug" className="text-xs font-semibold text-foreground">{t.auth.createOrg.slugLabel}</label>
               <input
                 id="create-org-slug"
                 type="text"
                 value={orgSlug}
                 onChange={(e) => setOrgSlug(e.target.value)}
-                placeholder="acme-corp"
+                placeholder={t.auth.createOrg.slugPlaceholder}
                 required
                 className="w-full h-8.5 rounded-lg bg-muted/40 border border-border/70 px-3 text-xs text-foreground font-mono focus:outline-hidden focus:ring-1 focus:ring-primary"
               />
@@ -297,10 +301,10 @@ export const OrganizationsTab: React.FC<OrganizationsTabProps> = ({ allUsers }) 
 
             <DialogFooter className="pt-2">
               <Button type="button" variant="outline" onClick={() => setIsCreateOpen(false)}>
-                Cancelar
+                {t.auth.cancel}
               </Button>
               <Button type="submit" disabled={createOrgMutation.isPending}>
-                {createOrgMutation.isPending ? 'Criando...' : 'Criar Organização'}
+                {createOrgMutation.isPending ? t.auth.createOrg.submitting : t.auth.createOrg.submit}
               </Button>
             </DialogFooter>
           </form>
@@ -313,24 +317,28 @@ export const OrganizationsTab: React.FC<OrganizationsTabProps> = ({ allUsers }) 
           <DialogHeader>
             <div className="flex items-center gap-2">
               <Building2 className="size-5 text-primary" />
-              <DialogTitle>Membros de {selectedOrg?.name}</DialogTitle>
+              <DialogTitle>
+                {formatMessage(t.auth.members.title, { name: selectedOrg?.name || '' })}
+              </DialogTitle>
             </div>
             <DialogDescription>
-              Gerencie quem possui acesso aos recursos desta organização (<code>{selectedOrg?.slug}</code>).
+              {t.auth.members.descriptionBefore}
+              <code>{selectedOrg?.slug}</code>
+              {t.auth.members.descriptionAfter}
             </DialogDescription>
           </DialogHeader>
 
           {/* Adicionar Membro Form */}
           <form onSubmit={handleAddMember} className="flex flex-col sm:flex-row items-stretch sm:items-end gap-2 p-3 rounded-lg bg-muted/30 border border-border/70">
             <div className="flex-1 space-y-1">
-              <label htmlFor="org-select-user" className="text-[11px] font-medium text-muted-foreground">Selecionar Usuário</label>
+              <label htmlFor="org-select-user" className="text-[11px] font-medium text-muted-foreground">{t.auth.members.selectUserLabel}</label>
               <select
                 id="org-select-user"
                 value={newMemberUserId}
                 onChange={(e) => setNewMemberUserId(e.target.value)}
                 className="w-full h-7.5 rounded-md bg-muted/60 border border-border/70 px-2 text-xs text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
               >
-                <option value="">-- Escolha um usuário --</option>
+                <option value="">{t.auth.members.selectUserPlaceholder}</option>
                 {allUsers.map((u: any) => (
                   <option key={u.id} value={u.id}>
                     {u.name ? `${u.name} (${u.email})` : u.email}
@@ -340,16 +348,16 @@ export const OrganizationsTab: React.FC<OrganizationsTabProps> = ({ allUsers }) 
             </div>
 
             <div className="w-full sm:w-28 space-y-1">
-              <label htmlFor="org-select-role" className="text-[11px] font-medium text-muted-foreground">Papel</label>
+              <label htmlFor="org-select-role" className="text-[11px] font-medium text-muted-foreground">{t.auth.members.roleLabel}</label>
               <select
                 id="org-select-role"
                 value={newMemberRole}
                 onChange={(e) => setNewMemberRole(e.target.value as any)}
                 className="w-full h-7.5 rounded-md bg-muted/60 border border-border/70 px-2 text-xs text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
               >
-                <option value="member">Membro</option>
-                <option value="admin">Admin</option>
-                <option value="owner">Owner</option>
+                <option value="member">{t.auth.members.roleMember}</option>
+                <option value="admin">{t.auth.members.roleAdmin}</option>
+                <option value="owner">{t.auth.members.roleOwner}</option>
               </select>
             </div>
 
@@ -360,7 +368,7 @@ export const OrganizationsTab: React.FC<OrganizationsTabProps> = ({ allUsers }) 
               className="h-7.5 text-xs px-3 gap-1 cursor-pointer bg-primary text-primary-foreground"
             >
               <UserPlus className="size-3.5" />
-              <span>Adicionar</span>
+              <span>{t.auth.members.add}</span>
             </Button>
           </form>
 
@@ -368,11 +376,11 @@ export const OrganizationsTab: React.FC<OrganizationsTabProps> = ({ allUsers }) 
           <div className="flex-1 overflow-y-auto space-y-2 py-2 pr-1">
             {loadingMembers ? (
               <div className="p-8 text-center text-xs text-muted-foreground">
-                Carregando membros...
+                {t.auth.members.loading}
               </div>
             ) : members.length === 0 ? (
               <div className="p-8 text-center text-xs text-muted-foreground">
-                Nenhum membro vinculado a esta organização ainda. Adicione um acima!
+                {t.auth.members.empty}
               </div>
             ) : (
               members.map((m: any) => (
@@ -385,7 +393,7 @@ export const OrganizationsTab: React.FC<OrganizationsTabProps> = ({ allUsers }) 
                       {m.userName ? m.userName.slice(0, 2).toUpperCase() : 'U'}
                     </div>
                     <div className="min-w-0">
-                      <p className="font-semibold text-foreground truncate">{m.userName || 'Sem nome'}</p>
+                      <p className="font-semibold text-foreground truncate">{m.userName || t.auth.noName}</p>
                       <p className="text-[11px] text-muted-foreground truncate">{m.userEmail}</p>
                     </div>
                   </div>
@@ -399,7 +407,7 @@ export const OrganizationsTab: React.FC<OrganizationsTabProps> = ({ allUsers }) 
                       size="icon"
                       onClick={() => handleRemoveMember(m.userId)}
                       className="size-6 text-muted-foreground hover:text-destructive cursor-pointer"
-                      title="Remover membro da organização"
+                      title={t.auth.members.removeTitle}
                     >
                       <Trash2 className="size-3" />
                     </Button>
@@ -411,7 +419,7 @@ export const OrganizationsTab: React.FC<OrganizationsTabProps> = ({ allUsers }) 
 
           <DialogFooter className="pt-2">
             <Button variant="outline" onClick={() => setSelectedOrg(null)}>
-              Fechar
+              {t.auth.close}
             </Button>
           </DialogFooter>
         </DialogContent>

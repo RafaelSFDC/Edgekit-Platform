@@ -15,6 +15,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
+import { useI18n, formatMessage } from '@/i18n/context';
 import type { TablePolicy } from '../../types';
 
 interface TablePolicyTabProps {
@@ -45,6 +46,7 @@ export const TablePolicyTab: React.FC<TablePolicyTabProps> = ({
   isSystemTable,
   onSavePolicy,
 }) => {
+  const { t } = useI18n();
   const [rlsEnabled, setRlsEnabled] = useState(true);
   const [selectRule, setSelectRule] = useState<PolicyRule>('public');
   const [insertRule, setInsertRule] = useState<PolicyRule>('authenticated');
@@ -93,35 +95,35 @@ export const TablePolicyTab: React.FC<TablePolicyTabProps> = ({
       setInsertRule('authenticated');
       setUpdateRule('owner');
       setDeleteRule('owner');
-      toast.success('Preset aplicado: Leitura Pública, Escrita pelo Dono');
+      toast.success(t.database.policy.presetPublicReadOwnerWrite);
     } else if (preset === 'owner_only') {
       setRlsEnabled(true);
       setSelectRule('owner');
       setInsertRule('authenticated');
       setUpdateRule('owner');
       setDeleteRule('owner');
-      toast.success('Preset aplicado: Privado (Apenas Dono do Registro)');
+      toast.success(t.database.policy.presetOwnerOnly);
     } else if (preset === 'org_member') {
       setRlsEnabled(true);
       setSelectRule('org_member');
       setInsertRule('org_member');
       setUpdateRule('org_member');
       setDeleteRule('org_member');
-      toast.success('Preset aplicado: Compartilhado com Membros da Organização');
+      toast.success(t.database.policy.presetOrgMember);
     } else if (preset === 'admin_only') {
       setRlsEnabled(true);
       setSelectRule('service_only');
       setInsertRule('service_only');
       setUpdateRule('service_only');
       setDeleteRule('service_only');
-      toast.success('Preset aplicado: Restrito a Administradores da Plataforma');
+      toast.success(t.database.policy.presetAdminOnly);
     } else if (preset === 'fully_public') {
       setRlsEnabled(false);
       setSelectRule('public');
       setInsertRule('public');
       setUpdateRule('public');
       setDeleteRule('public');
-      toast.success('Preset aplicado: Totalmente Público (Sem Restrições)');
+      toast.success(t.database.policy.presetFullyPublic);
     }
   };
 
@@ -131,7 +133,7 @@ export const TablePolicyTab: React.FC<TablePolicyTabProps> = ({
 
   const handleRemoveCondition = (index: number) => {
     if (conditions.length <= 1) {
-      toast.error('Mantenha ao menos uma condição declarativa.');
+      toast.error(t.database.policy.keepOneCondition);
       return;
     }
     setConditions(conditions.filter((_, i) => i !== index));
@@ -174,9 +176,9 @@ export const TablePolicyTab: React.FC<TablePolicyTabProps> = ({
         ownerColumn: ownerColumn.trim() || 'user_id',
         customRule: customRulePayload || undefined,
       });
-      toast.success(`Políticas de segurança para "${tableName}" atualizadas com sucesso!`);
+      toast.success(formatMessage(t.database.policy.policiesUpdated, { table: tableName }));
     } catch (err: any) {
-      toast.error(err.message || 'Falha ao salvar políticas de segurança.');
+      toast.error(err.message || t.database.policy.savePolicyFailed);
     } finally {
       setIsSaving(false);
     }
@@ -186,9 +188,9 @@ export const TablePolicyTab: React.FC<TablePolicyTabProps> = ({
     return (
       <div className="p-8 text-center bg-card/40 border border-border/70 rounded-xl">
         <Shield className="size-8 mx-auto text-muted-foreground/60 mb-3" />
-        <h4 className="text-sm font-semibold text-foreground">Tabela de Sistema Protegida</h4>
+        <h4 className="text-sm font-semibold text-foreground">{t.database.policy.systemTableTitle}</h4>
         <p className="text-xs text-muted-foreground mt-1 max-w-md mx-auto">
-          Tabelas de sistema e da plataforma possuem regras de isolamento embutidas no motor de autorização e não podem ter suas políticas alteradas manualmente.
+          {t.database.policy.systemTableDescription}
         </p>
       </div>
     );
@@ -207,10 +209,10 @@ export const TablePolicyTab: React.FC<TablePolicyTabProps> = ({
         <div>
           <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
             <Sliders className="size-4 text-primary" />
-            <span>Presets Rápidos de Segurança</span>
+            <span>{t.database.policy.quickPresetsTitle}</span>
           </h3>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Configure políticas com um clique baseadas no modelo de acesso desejado.
+            {t.database.policy.quickPresetsDescription}
           </p>
         </div>
 
@@ -222,10 +224,10 @@ export const TablePolicyTab: React.FC<TablePolicyTabProps> = ({
           >
             <div className="flex items-center gap-1.5 font-medium text-xs text-foreground group-hover:text-primary">
               <Globe className="size-3.5 text-blue-500" />
-              <span>Público Leitura / Dono Escrita</span>
+              <span>{t.database.policy.presetCardPublicReadOwnerWrite}</span>
             </div>
             <p className="text-[11px] text-muted-foreground mt-1 leading-normal">
-              Qualquer um consulta; apenas o criador do registro edita e remove.
+              {t.database.policy.presetCardPublicReadOwnerWriteDesc}
             </p>
           </button>
 
@@ -236,10 +238,10 @@ export const TablePolicyTab: React.FC<TablePolicyTabProps> = ({
           >
             <div className="flex items-center gap-1.5 font-medium text-xs text-foreground group-hover:text-primary">
               <UserCheck className="size-3.5 text-emerald-500" />
-              <span>Privado (Dono Apenas)</span>
+              <span>{t.database.policy.presetCardOwnerOnly}</span>
             </div>
             <p className="text-[11px] text-muted-foreground mt-1 leading-normal">
-              Apenas o usuário autenticado que criou a linha tem acesso total a ela.
+              {t.database.policy.presetCardOwnerOnlyDesc}
             </p>
           </button>
 
@@ -250,10 +252,10 @@ export const TablePolicyTab: React.FC<TablePolicyTabProps> = ({
           >
             <div className="flex items-center gap-1.5 font-medium text-xs text-foreground group-hover:text-primary">
               <Building2 className="size-3.5 text-purple-500" />
-              <span>Organização (Membros)</span>
+              <span>{t.database.policy.presetCardOrgMember}</span>
             </div>
             <p className="text-[11px] text-muted-foreground mt-1 leading-normal">
-              Acessível para qualquer membro ativo da mesma organização.
+              {t.database.policy.presetCardOrgMemberDesc}
             </p>
           </button>
 
@@ -264,10 +266,10 @@ export const TablePolicyTab: React.FC<TablePolicyTabProps> = ({
           >
             <div className="flex items-center gap-1.5 font-medium text-xs text-foreground group-hover:text-primary">
               <Shield className="size-3.5 text-amber-500" />
-              <span>Apenas Administradores</span>
+              <span>{t.database.policy.presetCardAdminOnly}</span>
             </div>
             <p className="text-[11px] text-muted-foreground mt-1 leading-normal">
-              Bloqueia acesso via chave anônima/usuário final. Somente chaves de serviço ou admins.
+              {t.database.policy.presetCardAdminOnlyDesc}
             </p>
           </button>
 
@@ -278,10 +280,10 @@ export const TablePolicyTab: React.FC<TablePolicyTabProps> = ({
           >
             <div className="flex items-center gap-1.5 font-medium text-xs text-foreground group-hover:text-primary">
               <Lock className="size-3.5 text-rose-500" />
-              <span>Totalmente Aberto</span>
+              <span>{t.database.policy.presetCardFullyPublic}</span>
             </div>
             <p className="text-[11px] text-muted-foreground mt-1 leading-normal">
-              Desativa RLS para leitura e escrita. Qualquer requisição pode ler e alterar.
+              {t.database.policy.presetCardFullyPublicDesc}
             </p>
           </button>
         </div>
@@ -291,19 +293,19 @@ export const TablePolicyTab: React.FC<TablePolicyTabProps> = ({
       <div className="bg-card/40 border border-border/70 rounded-xl p-4.5 space-y-4">
         <div className="flex items-center justify-between pb-3 border-b border-border/60">
           <div>
-            <h4 className="text-sm font-semibold text-foreground">Regras por Operação</h4>
+            <h4 className="text-sm font-semibold text-foreground">{t.database.policy.operationRulesTitle}</h4>
             <p className="text-xs text-muted-foreground">
-              Personalize individualmente o nível de acesso para cada operação CRUD.
+              {t.database.policy.operationRulesDescription}
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <span className="text-xs font-medium text-muted-foreground">Estado do RLS:</span>
+            <span className="text-xs font-medium text-muted-foreground">{t.database.policy.rlsState}</span>
             <Badge
               variant={rlsEnabled ? 'default' : 'secondary'}
               className="text-xs cursor-pointer select-none"
               onClick={() => setRlsEnabled(!rlsEnabled)}
             >
-              {rlsEnabled ? 'Ativo (Restrições Ativas)' : 'Desativado (Público)'}
+              {rlsEnabled ? t.database.policy.rlsOn : t.database.policy.rlsOff}
             </Badge>
           </div>
         </div>
@@ -312,7 +314,7 @@ export const TablePolicyTab: React.FC<TablePolicyTabProps> = ({
           {/* SELECT */}
           <div className="p-3 rounded-lg border border-border/70 bg-muted/20 space-y-2">
             <label htmlFor="policy-select-rule" className="text-xs font-semibold text-foreground flex items-center justify-between">
-              <span>SELECT (Leitura / Consultas)</span>
+              <span>{t.database.policy.selectLabel}</span>
               <span className="font-mono text-[10px] text-muted-foreground uppercase">GET</span>
             </label>
             <select
@@ -321,20 +323,20 @@ export const TablePolicyTab: React.FC<TablePolicyTabProps> = ({
               onChange={(e) => setSelectRule(e.target.value as PolicyRule)}
               className="w-full h-8 text-xs rounded-md bg-muted/50 border border-border/70 px-2 text-foreground focus:ring-1 focus:ring-primary focus:outline-hidden"
             >
-              <option value="public">Público (Qualquer visitante)</option>
-              <option value="authenticated">Autenticado (Qualquer usuário logado)</option>
-              <option value="owner">Dono (Apenas o autor do registro)</option>
-              <option value="org_member">Membro da Organização (Better Auth Org)</option>
-              <option value="service_only">Administrador (Service Role / Admin)</option>
-              <option value="custom_sql">Regra Declarativa Personalizada (Custom)</option>
-              <option value="disabled">Desabilitado (Ninguém pode ler via API)</option>
+              <option value="public">{t.database.policy.optPublic}</option>
+              <option value="authenticated">{t.database.policy.optAuthenticated}</option>
+              <option value="owner">{t.database.policy.optOwner}</option>
+              <option value="org_member">{t.database.policy.optOrgMember}</option>
+              <option value="service_only">{t.database.policy.optServiceOnly}</option>
+              <option value="custom_sql">{t.database.policy.optCustomSql}</option>
+              <option value="disabled">{t.database.policy.optDisabledSelect}</option>
             </select>
           </div>
 
           {/* INSERT */}
           <div className="p-3 rounded-lg border border-border/70 bg-muted/20 space-y-2">
             <label htmlFor="policy-insert-rule" className="text-xs font-semibold text-foreground flex items-center justify-between">
-              <span>INSERT (Criação de novos registros)</span>
+              <span>{t.database.policy.insertLabel}</span>
               <span className="font-mono text-[10px] text-emerald-500 uppercase">POST</span>
             </label>
             <select
@@ -343,19 +345,19 @@ export const TablePolicyTab: React.FC<TablePolicyTabProps> = ({
               onChange={(e) => setInsertRule(e.target.value as PolicyRule)}
               className="w-full h-8 text-xs rounded-md bg-muted/50 border border-border/70 px-2 text-foreground focus:ring-1 focus:ring-primary focus:outline-hidden"
             >
-              <option value="public">Público (Qualquer visitante)</option>
-              <option value="authenticated">Autenticado (Qualquer usuário logado)</option>
-              <option value="org_member">Membro da Organização (Better Auth Org)</option>
-              <option value="service_only">Administrador (Service Role / Admin)</option>
-              <option value="custom_sql">Regra Declarativa Personalizada (Custom)</option>
-              <option value="disabled">Desabilitado (Criação bloqueada via API)</option>
+              <option value="public">{t.database.policy.optPublic}</option>
+              <option value="authenticated">{t.database.policy.optAuthenticated}</option>
+              <option value="org_member">{t.database.policy.optOrgMember}</option>
+              <option value="service_only">{t.database.policy.optServiceOnly}</option>
+              <option value="custom_sql">{t.database.policy.optCustomSql}</option>
+              <option value="disabled">{t.database.policy.optDisabledInsert}</option>
             </select>
           </div>
 
           {/* UPDATE */}
           <div className="p-3 rounded-lg border border-border/70 bg-muted/20 space-y-2">
             <label htmlFor="policy-update-rule" className="text-xs font-semibold text-foreground flex items-center justify-between">
-              <span>UPDATE (Modificação de registros)</span>
+              <span>{t.database.policy.updateLabel}</span>
               <span className="font-mono text-[10px] text-amber-500 uppercase">PATCH</span>
             </label>
             <select
@@ -364,20 +366,20 @@ export const TablePolicyTab: React.FC<TablePolicyTabProps> = ({
               onChange={(e) => setUpdateRule(e.target.value as PolicyRule)}
               className="w-full h-8 text-xs rounded-md bg-muted/50 border border-border/70 px-2 text-foreground focus:ring-1 focus:ring-primary focus:outline-hidden"
             >
-              <option value="public">Público (Qualquer visitante)</option>
-              <option value="authenticated">Autenticado (Apenas os próprios registros)</option>
-              <option value="owner">Dono (Apenas o autor do registro)</option>
-              <option value="org_member">Membro da Organização (Better Auth Org)</option>
-              <option value="service_only">Administrador (Service Role / Admin)</option>
-              <option value="custom_sql">Regra Declarativa Personalizada (Custom)</option>
-              <option value="disabled">Desabilitado (Atualização bloqueada)</option>
+              <option value="public">{t.database.policy.optPublic}</option>
+              <option value="authenticated">{t.database.policy.optAuthenticatedOwn}</option>
+              <option value="owner">{t.database.policy.optOwner}</option>
+              <option value="org_member">{t.database.policy.optOrgMember}</option>
+              <option value="service_only">{t.database.policy.optServiceOnly}</option>
+              <option value="custom_sql">{t.database.policy.optCustomSql}</option>
+              <option value="disabled">{t.database.policy.optDisabledUpdate}</option>
             </select>
           </div>
 
           {/* DELETE */}
           <div className="p-3 rounded-lg border border-border/70 bg-muted/20 space-y-2">
             <label htmlFor="policy-delete-rule" className="text-xs font-semibold text-foreground flex items-center justify-between">
-              <span>DELETE (Remoção de registros)</span>
+              <span>{t.database.policy.deleteLabel}</span>
               <span className="font-mono text-[10px] text-rose-500 uppercase">DELETE</span>
             </label>
             <select
@@ -386,13 +388,13 @@ export const TablePolicyTab: React.FC<TablePolicyTabProps> = ({
               onChange={(e) => setDeleteRule(e.target.value as PolicyRule)}
               className="w-full h-8 text-xs rounded-md bg-muted/50 border border-border/70 px-2 text-foreground focus:ring-1 focus:ring-primary focus:outline-hidden"
             >
-              <option value="public">Público (Qualquer visitante)</option>
-              <option value="authenticated">Autenticado (Apenas os próprios registros)</option>
-              <option value="owner">Dono (Apenas o autor do registro)</option>
-              <option value="org_member">Membro da Organização (Better Auth Org)</option>
-              <option value="service_only">Administrador (Service Role / Admin)</option>
-              <option value="custom_sql">Regra Declarativa Personalizada (Custom)</option>
-              <option value="disabled">Desabilitado (Remoção bloqueada)</option>
+              <option value="public">{t.database.policy.optPublic}</option>
+              <option value="authenticated">{t.database.policy.optAuthenticatedOwn}</option>
+              <option value="owner">{t.database.policy.optOwner}</option>
+              <option value="org_member">{t.database.policy.optOrgMember}</option>
+              <option value="service_only">{t.database.policy.optServiceOnly}</option>
+              <option value="custom_sql">{t.database.policy.optCustomSql}</option>
+              <option value="disabled">{t.database.policy.optDisabledDelete}</option>
             </select>
           </div>
         </div>
@@ -400,8 +402,8 @@ export const TablePolicyTab: React.FC<TablePolicyTabProps> = ({
         {/* Owner Column Configuration */}
         <div className="pt-3 border-t border-border/60">
           <label htmlFor="policy-owner-column" className="text-xs font-semibold text-foreground flex items-center gap-1.5 mb-1.5">
-            <span>Coluna Identificadora do Dono (Owner Column)</span>
-            <span title="Nome da coluna na tabela que armazena o user_id do proprietário.">
+            <span>{t.database.policy.ownerColumnLabel}</span>
+            <span title={t.database.policy.ownerColumnHint}>
               <HelpCircle className="size-3 text-muted-foreground" />
             </span>
           </label>
@@ -415,7 +417,7 @@ export const TablePolicyTab: React.FC<TablePolicyTabProps> = ({
               className="max-w-xs h-8 text-xs rounded-md bg-muted/50 border border-border/70 px-2.5 font-mono text-foreground focus:ring-1 focus:ring-primary focus:outline-hidden"
             />
             <span className="text-[11px] text-muted-foreground">
-              Padrão recomendado: <code>user_id</code>
+              {t.database.policy.recommendedDefault} <code>user_id</code>
             </span>
           </div>
         </div>
@@ -427,18 +429,18 @@ export const TablePolicyTab: React.FC<TablePolicyTabProps> = ({
               <div className="flex items-center gap-2">
                 <Code2 className="size-4 text-orange-500" />
                 <span className="text-xs font-semibold text-foreground">
-                  Construtor de Condições Declarativas (Zero-SQL Injection)
+                  {t.database.policy.conditionBuilderTitle}
                 </span>
               </div>
               <div className="flex items-center gap-2">
-                <span className="text-[11px] text-muted-foreground">Operador Lógico:</span>
+                <span className="text-[11px] text-muted-foreground">{t.database.policy.logicalOperator}</span>
                 <select
                   value={conditionOperator}
                   onChange={(e) => setConditionOperator(e.target.value as 'and' | 'or')}
                   className="h-7 text-xs rounded bg-muted/60 border border-border px-2 text-foreground font-mono focus:outline-hidden"
                 >
-                  <option value="and">AND (Todas válidas)</option>
-                  <option value="or">OR (Qualquer válida)</option>
+                  <option value="and">{t.database.policy.andOption}</option>
+                  <option value="or">{t.database.policy.orOption}</option>
                 </select>
                 <Button
                   type="button"
@@ -448,7 +450,7 @@ export const TablePolicyTab: React.FC<TablePolicyTabProps> = ({
                   className="h-7 text-xs px-2 gap-1 cursor-pointer"
                 >
                   <Plus className="size-3" />
-                  <span>Condição</span>
+                  <span>{t.database.policy.addCondition}</span>
                 </Button>
               </div>
             </div>
@@ -463,7 +465,7 @@ export const TablePolicyTab: React.FC<TablePolicyTabProps> = ({
                     type="text"
                     value={cond.field}
                     onChange={(e) => handleConditionChange(idx, 'field', e.target.value)}
-                    placeholder="coluna (ex: status, user_id)"
+                    placeholder={t.database.policy.conditionColumnPlaceholder}
                     className="w-36 h-7.5 rounded-md bg-muted/60 border border-border px-2 text-xs font-mono text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
                   />
 
@@ -472,13 +474,13 @@ export const TablePolicyTab: React.FC<TablePolicyTabProps> = ({
                     onChange={(e) => handleConditionChange(idx, 'op', e.target.value as any)}
                     className="h-7.5 text-xs rounded-md bg-muted/60 border border-border px-2 text-foreground font-mono focus:outline-hidden focus:ring-1 focus:ring-primary"
                   >
-                    <option value="eq">= (igual)</option>
-                    <option value="neq">!= (diferente)</option>
-                    <option value="gt">&gt; (maior)</option>
-                    <option value="gte">&gt;= (maior ou igual)</option>
-                    <option value="lt">&lt; (menor)</option>
-                    <option value="lte">&lt;= (menor ou igual)</option>
-                    <option value="like">LIKE (contém)</option>
+                    <option value="eq">{t.database.conditionOps.eq}</option>
+                    <option value="neq">{t.database.conditionOps.neq}</option>
+                    <option value="gt">{t.database.conditionOps.gt}</option>
+                    <option value="gte">{t.database.conditionOps.gte}</option>
+                    <option value="lt">{t.database.conditionOps.lt}</option>
+                    <option value="lte">{t.database.conditionOps.lte}</option>
+                    <option value="like">{t.database.conditionOps.like}</option>
                     <option value="is_null">IS NULL</option>
                     <option value="is_not_null">IS NOT NULL</option>
                   </select>
@@ -488,7 +490,7 @@ export const TablePolicyTab: React.FC<TablePolicyTabProps> = ({
                       type="text"
                       value={cond.value}
                       onChange={(e) => handleConditionChange(idx, 'value', e.target.value)}
-                      placeholder="valor ou token (@auth.id, @auth.org_id)"
+                      placeholder={t.database.policy.conditionValuePlaceholder}
                       className="flex-1 h-7.5 rounded-md bg-muted/60 border border-border px-2 text-xs font-mono text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
                     />
 
@@ -498,7 +500,7 @@ export const TablePolicyTab: React.FC<TablePolicyTabProps> = ({
                         type="button"
                         onClick={() => handleConditionChange(idx, 'value', '@auth.id')}
                         className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-orange-500/10 text-orange-500 hover:bg-orange-500/20 border border-orange-500/20 cursor-pointer"
-                        title="ID do usuário autenticado"
+                        title={t.database.policy.authIdHint}
                       >
                         @auth.id
                       </button>
@@ -506,7 +508,7 @@ export const TablePolicyTab: React.FC<TablePolicyTabProps> = ({
                         type="button"
                         onClick={() => handleConditionChange(idx, 'value', '@auth.org_id')}
                         className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-purple-500/10 text-purple-500 hover:bg-purple-500/20 border border-purple-500/20 cursor-pointer"
-                        title="ID da organização ativa"
+                        title={t.database.policy.authOrgIdHint}
                       >
                         @auth.org_id
                       </button>
@@ -519,7 +521,7 @@ export const TablePolicyTab: React.FC<TablePolicyTabProps> = ({
                     size="icon"
                     onClick={() => handleRemoveCondition(idx)}
                     className="size-7 text-muted-foreground hover:text-destructive cursor-pointer shrink-0"
-                    title="Remover condição"
+                    title={t.database.policy.removeCondition}
                   >
                     <Trash2 className="size-3.5" />
                   </Button>
@@ -528,7 +530,7 @@ export const TablePolicyTab: React.FC<TablePolicyTabProps> = ({
             </div>
 
             <p className="text-[11px] text-muted-foreground">
-              As regras são compiladas diretamente no backend para SQL parametrizado pelo Policy Engine sem riscos de SQL Injection.
+              {t.database.policy.conditionBuilderHint}
             </p>
           </div>
         )}
@@ -541,7 +543,7 @@ export const TablePolicyTab: React.FC<TablePolicyTabProps> = ({
             className="h-8.5 px-4 text-xs gap-1.5 cursor-pointer bg-primary hover:bg-primary/90 text-primary-foreground shadow-xs"
           >
             <Save className="size-3.5" />
-            <span>{isSaving ? 'Salvando...' : 'Salvar Políticas'}</span>
+            <span>{isSaving ? t.database.policy.saving : t.database.policy.savePolicies}</span>
           </Button>
         </div>
       </div>

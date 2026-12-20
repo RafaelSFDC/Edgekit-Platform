@@ -34,7 +34,7 @@ export const AuthPage: React.FC = () => {
               className="text-xs h-7.5 cursor-pointer gap-1.5"
             >
               <Users className="size-3.5" />
-              <span>Usuários</span>
+              <span>{t.auth.tabs.users}</span>
             </Button>
 
             <Button
@@ -44,7 +44,7 @@ export const AuthPage: React.FC = () => {
               className="text-xs h-7.5 cursor-pointer gap-1.5"
             >
               <Building2 className="size-3.5" />
-              <span>Organizações</span>
+              <span>{t.auth.tabs.organizations}</span>
             </Button>
 
             <Button
@@ -54,7 +54,7 @@ export const AuthPage: React.FC = () => {
               className="text-xs h-7.5 cursor-pointer gap-1.5"
             >
               <Shield className="size-3.5" />
-              <span>Recursos & SDK</span>
+              <span>{t.auth.tabs.features}</span>
             </Button>
           </div>
         }

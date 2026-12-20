@@ -18,6 +18,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { toast } from 'sonner';
+import { useI18n, formatMessage } from '@/i18n/context';
 import { useStructuredQueryMutation } from '@/hooks/api/use-database';
 import type { D1TableInfo } from '../../types';
 
@@ -35,21 +36,21 @@ interface QueryBuilderTabProps {
   availableColumns?: string[];
 }
 
-const OPERATORS = [
-  { value: 'eq', label: '= (Igual)' },
-  { value: 'neq', label: '!= (Diferente)' },
-  { value: 'gt', label: '> (Maior que)' },
-  { value: 'gte', label: '>= (Maior ou igual)' },
-  { value: 'lt', label: '< (Menor que)' },
-  { value: 'lte', label: '<= (Menor ou igual)' },
-  { value: 'like', label: 'LIKE (Busca com %)' },
-  { value: 'ilike', label: 'ILIKE (Case-insensitive)' },
-  { value: 'is', label: 'IS (null / true / false)' },
-  { value: 'between', label: 'BETWEEN (min,max)' },
-  { value: 'contains', label: 'CONTAINS (Contém valor)' },
-  { value: 'in', label: 'IN (item1,item2)' },
-  { value: 'not_in', label: 'NOT IN' },
-];
+const OPERATOR_VALUES = [
+  'eq',
+  'neq',
+  'gt',
+  'gte',
+  'lt',
+  'lte',
+  'like',
+  'ilike',
+  'is',
+  'between',
+  'contains',
+  'in',
+  'not_in',
+] as const;
 
 export const QueryBuilderTab: React.FC<QueryBuilderTabProps> = ({
   tables,
@@ -57,6 +58,7 @@ export const QueryBuilderTab: React.FC<QueryBuilderTabProps> = ({
   onSelectTable,
   availableColumns = [],
 }) => {
+  const { t } = useI18n();
   const [currentTable, setCurrentTable] = useState(
     propSelectedTable || (tables.length > 0 ? tables[0].name : ''),
   );
@@ -108,7 +110,7 @@ export const QueryBuilderTab: React.FC<QueryBuilderTabProps> = ({
 
   const handleExecute = async () => {
     if (!currentTable) {
-      toast.error('Selecione uma tabela para consultar.');
+      toast.error(t.database.queryBuilder.selectTableToQuery);
       return;
     }
 
@@ -149,18 +151,23 @@ export const QueryBuilderTab: React.FC<QueryBuilderTabProps> = ({
       if (res.success && res.data) {
         setResults(res.data);
         setMeta(res.meta);
-        toast.success(`Consulta executada em ${elapsed}ms (${res.data.length} registros)!`);
+        toast.success(
+          formatMessage(t.database.queryBuilder.queryExecuted, {
+            ms: elapsed,
+            count: res.data.length,
+          }),
+        );
       } else {
-        toast.error(res.error?.message || 'Falha ao executar consulta.');
+        toast.error(res.error?.message || t.database.queryBuilder.queryFailed);
       }
     } catch (err: any) {
-      toast.error(err.message || 'Erro ao processar consulta declarativa.');
+      toast.error(err.message || t.database.queryBuilder.queryProcessError);
     }
   };
 
   // Gerador de Código SDK TypeScript Dinâmico (Seção 6.2)
   const generatedSdkCode = useMemo(() => {
-    if (!currentTable) return '// Selecione uma tabela para gerar o código';
+    if (!currentTable) return t.database.queryBuilder.sdkSelectTable;
 
     let code = `import { createClient } from "@edgekit/platform-client";\n\n`;
     code += `const edgekit = createClient({\n  url: window.location.origin,\n  key: "SUA_API_KEY",\n});\n\n`;
@@ -202,13 +209,13 @@ export const QueryBuilderTab: React.FC<QueryBuilderTabProps> = ({
 
     code += `;\n`;
     return code;
-  }, [currentTable, selectedColumns, filters, orderCol, orderDir, limit, offset, expand]);
+  }, [currentTable, selectedColumns, filters, orderCol, orderDir, limit, offset, expand, t]);
 
   const handleCopyCode = () => {
     navigator.clipboard.writeText(generatedSdkCode);
     setCopiedCode(true);
     setTimeout(() => setCopiedCode(false), 2000);
-    toast.success('Código SDK copiado para a área de transferência!');
+    toast.success(t.database.queryBuilder.sdkCopied);
   };
 
   const handleCopyJson = () => {
@@ -216,7 +223,7 @@ export const QueryBuilderTab: React.FC<QueryBuilderTabProps> = ({
     navigator.clipboard.writeText(JSON.stringify(results, null, 2));
     setCopiedJson(true);
     setTimeout(() => setCopiedJson(false), 2000);
-    toast.success('JSON dos resultados copiado!');
+    toast.success(t.database.queryBuilder.jsonCopied);
   };
 
   const resultColumns = results && results.length > 0 ? Object.keys(results[0]) : [];
@@ -232,13 +239,13 @@ export const QueryBuilderTab: React.FC<QueryBuilderTabProps> = ({
             </div>
             <div>
               <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
-                Visual Query Builder (Zero-SQL)
+                {t.database.queryBuilder.title}
                 <Badge variant="outline" className="text-[10px] font-mono text-orange-400 border-orange-500/20">
                   SDK-First
                 </Badge>
               </h3>
               <p className="text-xs text-muted-foreground">
-                Construa consultas declarativas seguras através da API oficial do Edgekit Platform.
+                {t.database.queryBuilder.subtitle}
               </p>
             </div>
           </div>
@@ -250,7 +257,7 @@ export const QueryBuilderTab: React.FC<QueryBuilderTabProps> = ({
               className="h-8 cursor-pointer gap-1.5 text-xs bg-orange-600 hover:bg-orange-500 text-white shadow-xs"
             >
               <Play className="size-3.5 fill-current" />
-              <span>{queryMutation.isPending ? 'Executando...' : 'Executar Consulta'}</span>
+              <span>{queryMutation.isPending ? t.database.executing : t.database.queryBuilder.executeQuery}</span>
             </Button>
           </div>
         </div>
@@ -261,17 +268,17 @@ export const QueryBuilderTab: React.FC<QueryBuilderTabProps> = ({
           <div className="space-y-1">
             <div className="text-[11px] font-medium text-muted-foreground flex items-center gap-1">
               <Layers className="size-3" />
-              Tabela
+              {t.database.queryBuilder.tableLabel}
             </div>
             <select
               value={currentTable}
               onChange={(e) => handleTableChange(e.target.value)}
               className="w-full h-8 px-2.5 rounded-lg bg-muted/50 border border-border/80 text-xs text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
             >
-              <option value="">Selecione uma tabela...</option>
-              {tables.map((t) => (
-                <option key={t.name} value={t.name}>
-                  {t.name}
+              <option value="">{t.database.queryBuilder.selectTableOption}</option>
+              {tables.map((tbl) => (
+                <option key={tbl.name} value={tbl.name}>
+                  {tbl.name}
                 </option>
               ))}
             </select>
@@ -281,12 +288,12 @@ export const QueryBuilderTab: React.FC<QueryBuilderTabProps> = ({
           <div className="space-y-1">
             <div className="text-[11px] font-medium text-muted-foreground flex items-center gap-1">
               <TableIcon className="size-3" />
-              Colunas (separadas por vírgula)
+              {t.database.queryBuilder.columnsLabel}
             </div>
             <Input
               value={selectedColumns}
               onChange={(e) => setSelectedColumns(e.target.value)}
-              placeholder="* ou id, name, email"
+              placeholder={t.database.queryBuilder.columnsPlaceholder}
               className="h-8 text-xs font-mono"
             />
           </div>
@@ -295,13 +302,13 @@ export const QueryBuilderTab: React.FC<QueryBuilderTabProps> = ({
           <div className="space-y-1">
             <div className="text-[11px] font-medium text-muted-foreground flex items-center gap-1">
               <ArrowUpDown className="size-3" />
-              Ordenar por
+              {t.database.queryBuilder.orderBy}
             </div>
             <div className="flex items-center gap-1.5">
               <Input
                 value={orderCol}
                 onChange={(e) => setOrderCol(e.target.value)}
-                placeholder="coluna (ex: created_at)"
+                placeholder={t.database.queryBuilder.orderByPlaceholder}
                 className="h-8 text-xs font-mono flex-1"
               />
               <Button
@@ -310,7 +317,7 @@ export const QueryBuilderTab: React.FC<QueryBuilderTabProps> = ({
                 size="sm"
                 onClick={() => setOrderDir(orderDir === 'asc' ? 'desc' : 'asc')}
                 className="h-8 px-2 text-[10px] font-mono cursor-pointer uppercase shrink-0"
-                title="Alternar ASC / DESC"
+                title={t.database.queryBuilder.toggleOrder}
               >
                 {orderDir}
               </Button>
@@ -320,7 +327,7 @@ export const QueryBuilderTab: React.FC<QueryBuilderTabProps> = ({
           {/* Limite & Offset */}
           <div className="space-y-1">
             <div className="text-[11px] font-medium text-muted-foreground">
-              Limite & Offset
+              {t.database.queryBuilder.limitOffset}
             </div>
             <div className="flex items-center gap-2">
               <Input
@@ -329,7 +336,7 @@ export const QueryBuilderTab: React.FC<QueryBuilderTabProps> = ({
                 max={500}
                 value={limit}
                 onChange={(e) => setLimit(Number(e.target.value) || 20)}
-                placeholder="Limite"
+                placeholder={t.database.queryBuilder.limit}
                 className="h-8 text-xs font-mono w-1/2"
               />
               <Input
@@ -337,7 +344,7 @@ export const QueryBuilderTab: React.FC<QueryBuilderTabProps> = ({
                 min={0}
                 value={offset}
                 onChange={(e) => setOffset(Number(e.target.value) || 0)}
-                placeholder="Offset"
+                placeholder={t.database.queryBuilder.offset}
                 className="h-8 text-xs font-mono w-1/2"
               />
             </div>
@@ -348,12 +355,12 @@ export const QueryBuilderTab: React.FC<QueryBuilderTabProps> = ({
         <div className="space-y-1 pt-1">
           <div className="text-[11px] font-medium text-muted-foreground flex items-center gap-1">
             <Code2 className="size-3" />
-            Expansão de Relacionamentos (Foreign Keys)
+            {t.database.queryBuilder.expandRelations}
           </div>
           <Input
             value={expand}
             onChange={(e) => setExpand(e.target.value)}
-            placeholder="Ex: author_id:users ou user_id"
+            placeholder={t.database.queryBuilder.expandPlaceholder}
             className="h-8 text-xs font-mono"
           />
         </div>
@@ -363,7 +370,7 @@ export const QueryBuilderTab: React.FC<QueryBuilderTabProps> = ({
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-foreground flex items-center gap-1.5">
               <Filter className="size-3.5 text-orange-400" />
-              Filtros da Consulta ({filters.length})
+              {formatMessage(t.database.queryBuilder.queryFilters, { count: filters.length })}
             </span>
             <Button
               type="button"
@@ -373,13 +380,13 @@ export const QueryBuilderTab: React.FC<QueryBuilderTabProps> = ({
               className="h-7 text-[11px] cursor-pointer gap-1"
             >
               <Plus className="size-3" />
-              <span>Adicionar Filtro</span>
+              <span>{t.database.queryBuilder.addFilter}</span>
             </Button>
           </div>
 
           {filters.length === 0 ? (
             <p className="text-[11px] text-muted-foreground italic py-1">
-              Nenhum filtro aplicado. A consulta retornará todos os registros permitidos pela Policy Engine.
+              {t.database.queryBuilder.noFiltersHint}
             </p>
           ) : (
             <div className="space-y-2">
@@ -388,7 +395,7 @@ export const QueryBuilderTab: React.FC<QueryBuilderTabProps> = ({
                   <Input
                     value={f.field}
                     onChange={(e) => updateFilter(f.id, { field: e.target.value })}
-                    placeholder="Coluna (ex: status)"
+                    placeholder={t.database.queryBuilder.filterColumnPlaceholder}
                     className="h-7 text-xs font-mono w-40"
                   />
 
@@ -397,9 +404,9 @@ export const QueryBuilderTab: React.FC<QueryBuilderTabProps> = ({
                     onChange={(e) => updateFilter(f.id, { op: e.target.value })}
                     className="h-7 px-2 rounded-md bg-muted/60 border border-border/80 text-xs text-foreground focus:outline-hidden"
                   >
-                    {OPERATORS.map((op) => (
-                      <option key={op.value} value={op.value}>
-                        {op.label}
+                    {OPERATOR_VALUES.map((op) => (
+                      <option key={op} value={op}>
+                        {t.database.operators[op]}
                       </option>
                     ))}
                   </select>
@@ -407,7 +414,7 @@ export const QueryBuilderTab: React.FC<QueryBuilderTabProps> = ({
                   <Input
                     value={f.value}
                     onChange={(e) => updateFilter(f.id, { value: e.target.value })}
-                    placeholder="Valor (ex: active ou 10,100)"
+                    placeholder={t.database.queryBuilder.filterValuePlaceholder}
                     className="h-7 text-xs font-mono flex-1 min-w-[120px]"
                   />
 
@@ -432,7 +439,7 @@ export const QueryBuilderTab: React.FC<QueryBuilderTabProps> = ({
         <div className="flex items-center justify-between">
           <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
             <Code2 className="size-3.5 text-primary" />
-            Snippet do SDK Client (@edgekit/platform-client)
+            {t.database.queryBuilder.sdkSnippetTitle}
           </span>
           <Button
             type="button"
@@ -442,7 +449,7 @@ export const QueryBuilderTab: React.FC<QueryBuilderTabProps> = ({
             className="h-7 px-2 text-xs gap-1.5 cursor-pointer text-muted-foreground hover:text-foreground"
           >
             {copiedCode ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5" />}
-            <span>{copiedCode ? 'Copiado!' : 'Copiar SDK'}</span>
+            <span>{copiedCode ? t.database.apiSnippets.copied : t.database.queryBuilder.copySdk}</span>
           </Button>
         </div>
         <pre className="p-3 rounded-lg bg-zinc-950 border border-zinc-800 text-[11px] font-mono text-zinc-300 overflow-x-auto max-h-36 select-all">
@@ -455,10 +462,13 @@ export const QueryBuilderTab: React.FC<QueryBuilderTabProps> = ({
         {/* Header do Resultado */}
         <div className="p-3 border-b border-border/70 flex items-center justify-between bg-card/60">
           <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold text-foreground">Resultados da Consulta</span>
+            <span className="text-xs font-semibold text-foreground">{t.database.queryBuilder.queryResults}</span>
             {results && (
               <Badge variant="outline" className="text-[10px] font-mono">
-                {results.length} {meta?.total !== undefined ? `/ ${meta.total} total` : 'registros'}
+                {results.length}{' '}
+                {meta?.total !== undefined
+                  ? formatMessage(t.database.queryBuilder.ofTotal, { total: meta.total })
+                  : t.database.grid.records}
               </Badge>
             )}
             {executionTime !== null && (
@@ -479,7 +489,7 @@ export const QueryBuilderTab: React.FC<QueryBuilderTabProps> = ({
                   className="h-6.5 px-2 text-xs cursor-pointer gap-1"
                 >
                   <TableIcon className="size-3" />
-                  <span>Tabela</span>
+                  <span>{t.database.queryBuilder.tableLabel}</span>
                 </Button>
                 <Button
                   variant={activeView === 'json' ? 'default' : 'ghost'}
@@ -502,7 +512,7 @@ export const QueryBuilderTab: React.FC<QueryBuilderTabProps> = ({
                 className="h-7 text-xs gap-1 cursor-pointer"
               >
                 {copiedJson ? <Check className="size-3 text-emerald-500" /> : <Copy className="size-3" />}
-                <span>Copiar JSON</span>
+                <span>{t.database.queryBuilder.copyJson}</span>
               </Button>
             )}
           </div>
@@ -513,14 +523,14 @@ export const QueryBuilderTab: React.FC<QueryBuilderTabProps> = ({
           {results === null ? (
             <div className="flex flex-col items-center justify-center h-full text-center p-8 text-muted-foreground">
               <Sparkles className="size-8 text-muted-foreground/40 mb-2" />
-              <p className="text-xs font-medium">Nenhuma consulta executada ainda.</p>
+              <p className="text-xs font-medium">{t.database.queryBuilder.noQueryYet}</p>
               <p className="text-[11px] text-muted-foreground/80 mt-1">
-                Configure os parâmetros acima e clique em &quot;Executar Consulta&quot;.
+                {t.database.queryBuilder.runQueryHint}
               </p>
             </div>
           ) : results.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-full text-center p-8 text-muted-foreground">
-              <p className="text-xs font-medium">Nenhum registro encontrado para os critérios informados.</p>
+              <p className="text-xs font-medium">{t.database.queryBuilder.noResultsForCriteria}</p>
             </div>
           ) : activeView === 'table' ? (
             <div className="border border-border/70 rounded-lg overflow-x-auto">

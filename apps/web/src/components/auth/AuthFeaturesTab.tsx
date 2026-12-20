@@ -7,6 +7,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
+import { useI18n } from '@/i18n/context';
 
 interface AuthFeaturesTabProps {
   publicConfig?: any;
@@ -15,6 +16,7 @@ interface AuthFeaturesTabProps {
 type AuthSnippetType = 'signup' | 'signin' | 'magiclink' | 'emailotp' | 'org' | 'twofactor';
 
 export const AuthFeaturesTab: React.FC<AuthFeaturesTabProps> = ({ publicConfig: _publicConfig }) => {
+  const { t } = useI18n();
   const [activeSnippet, setActiveSnippet] = useState<AuthSnippetType>('signup');
   const [copied, setCopied] = useState(false);
 
@@ -121,7 +123,7 @@ await fetch('${originUrl}/api/v1/auth/two-factor/verify-totp', {
   const copyCode = () => {
     navigator.clipboard.writeText(snippets[activeSnippet]);
     setCopied(true);
-    toast.success('Snippet copiado com sucesso!');
+    toast.success(t.auth.features.copiedSuccess);
     setTimeout(() => setCopied(false), 2000);
   };
 
@@ -131,79 +133,79 @@ await fetch('${originUrl}/api/v1/auth/two-factor/verify-totp', {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
         <div className="p-4 rounded-xl border border-border/70 bg-card/40 space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-foreground">Email & Senha</span>
+            <span className="text-xs font-semibold text-foreground">{t.auth.features.emailPasswordTitle}</span>
             <Badge variant="outline" className="text-[10px] text-emerald-500 bg-emerald-500/10 border-emerald-500/30 gap-1">
               <CheckCircle2 className="size-2.5" />
-              Ativo
+              {t.auth.statusActive}
             </Badge>
           </div>
           <p className="text-xs text-muted-foreground leading-normal">
-            Cadastro, verificação de e-mail e hash seguro de credenciais com Better Auth.
+            {t.auth.features.emailPasswordDescription}
           </p>
         </div>
 
         <div className="p-4 rounded-xl border border-border/70 bg-card/40 space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-foreground">Organizações & Times</span>
+            <span className="text-xs font-semibold text-foreground">{t.auth.features.orgsTitle}</span>
             <Badge variant="outline" className="text-[10px] text-emerald-500 bg-emerald-500/10 border-emerald-500/30 gap-1">
               <CheckCircle2 className="size-2.5" />
-              Ativo
+              {t.auth.statusActive}
             </Badge>
           </div>
           <p className="text-xs text-muted-foreground leading-normal">
-            Multi-tenancy B2B com papéis (owner, admin, member) e integração nativa com o Policy Engine.
+            {t.auth.features.orgsDescription}
           </p>
         </div>
 
         <div className="p-4 rounded-xl border border-border/70 bg-card/40 space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-foreground">Dois Fatores (2FA / TOTP)</span>
+            <span className="text-xs font-semibold text-foreground">{t.auth.features.twoFactorTitle}</span>
             <Badge variant="outline" className="text-[10px] text-emerald-500 bg-emerald-500/10 border-emerald-500/30 gap-1">
               <CheckCircle2 className="size-2.5" />
-              Ativo
+              {t.auth.statusActive}
             </Badge>
           </div>
           <p className="text-xs text-muted-foreground leading-normal">
-            Compatível com Google Authenticator, Authy e 1Password com suporte a códigos de backup.
+            {t.auth.features.twoFactorDescription}
           </p>
         </div>
 
         <div className="p-4 rounded-xl border border-border/70 bg-card/40 space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-foreground">Magic Link (Passwordless)</span>
+            <span className="text-xs font-semibold text-foreground">{t.auth.features.magicLinkTitle}</span>
             <Badge variant="outline" className="text-[10px] text-emerald-500 bg-emerald-500/10 border-emerald-500/30 gap-1">
               <CheckCircle2 className="size-2.5" />
-              Ativo
+              {t.auth.statusActive}
             </Badge>
           </div>
           <p className="text-xs text-muted-foreground leading-normal">
-            Acesso com link seguro de um clique enviado por e-mail com expiração automática.
+            {t.auth.features.magicLinkDescription}
           </p>
         </div>
 
         <div className="p-4 rounded-xl border border-border/70 bg-card/40 space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-foreground">Email OTP (6 Dígitos)</span>
+            <span className="text-xs font-semibold text-foreground">{t.auth.features.emailOtpTitle}</span>
             <Badge variant="outline" className="text-[10px] text-emerald-500 bg-emerald-500/10 border-emerald-500/30 gap-1">
               <CheckCircle2 className="size-2.5" />
-              Ativo
+              {t.auth.statusActive}
             </Badge>
           </div>
           <p className="text-xs text-muted-foreground leading-normal">
-            Códigos numéricos descartáveis para login rápido ou verificação de e-mail.
+            {t.auth.features.emailOtpDescription}
           </p>
         </div>
 
         <div className="p-4 rounded-xl border border-border/70 bg-card/40 space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-foreground">Bearer Token & Sessões</span>
+            <span className="text-xs font-semibold text-foreground">{t.auth.features.bearerTitle}</span>
             <Badge variant="outline" className="text-[10px] text-emerald-500 bg-emerald-500/10 border-emerald-500/30 gap-1">
               <CheckCircle2 className="size-2.5" />
-              Ativo
+              {t.auth.statusActive}
             </Badge>
           </div>
           <p className="text-xs text-muted-foreground leading-normal">
-            Sessões híbridas: Cookies HttpOnly para a Web e Bearer Tokens para apps mobile e SDKs.
+            {t.auth.features.bearerDescription}
           </p>
         </div>
       </div>
@@ -218,7 +220,7 @@ await fetch('${originUrl}/api/v1/auth/two-factor/verify-totp', {
               onClick={() => setActiveSnippet('signup')}
               className="h-7 text-xs px-2.5 cursor-pointer"
             >
-              Sign Up
+              {t.auth.features.tabSignUp}
             </Button>
 
             <Button
@@ -227,7 +229,7 @@ await fetch('${originUrl}/api/v1/auth/two-factor/verify-totp', {
               onClick={() => setActiveSnippet('signin')}
               className="h-7 text-xs px-2.5 cursor-pointer"
             >
-              Sign In
+              {t.auth.features.tabSignIn}
             </Button>
 
             <Button
@@ -236,7 +238,7 @@ await fetch('${originUrl}/api/v1/auth/two-factor/verify-totp', {
               onClick={() => setActiveSnippet('magiclink')}
               className="h-7 text-xs px-2.5 cursor-pointer"
             >
-              Magic Link
+              {t.auth.features.tabMagicLink}
             </Button>
 
             <Button
@@ -245,7 +247,7 @@ await fetch('${originUrl}/api/v1/auth/two-factor/verify-totp', {
               onClick={() => setActiveSnippet('emailotp')}
               className="h-7 text-xs px-2.5 cursor-pointer"
             >
-              Email OTP
+              {t.auth.features.tabEmailOtp}
             </Button>
 
             <Button
@@ -254,7 +256,7 @@ await fetch('${originUrl}/api/v1/auth/two-factor/verify-totp', {
               onClick={() => setActiveSnippet('org')}
               className="h-7 text-xs px-2.5 cursor-pointer"
             >
-              Organizações
+              {t.auth.features.tabOrganizations}
             </Button>
 
             <Button
@@ -263,7 +265,7 @@ await fetch('${originUrl}/api/v1/auth/two-factor/verify-totp', {
               onClick={() => setActiveSnippet('twofactor')}
               className="h-7 text-xs px-2.5 cursor-pointer"
             >
-              2FA (TOTP)
+              {t.auth.features.tabTwoFactor}
             </Button>
           </div>
 
@@ -274,7 +276,7 @@ await fetch('${originUrl}/api/v1/auth/two-factor/verify-totp', {
             className="h-7 text-xs px-2.5 gap-1.5 cursor-pointer text-muted-foreground hover:text-foreground"
           >
             {copied ? <Check className="size-3 text-emerald-500" /> : <Copy className="size-3" />}
-            <span>{copied ? 'Copiado!' : 'Copiar'}</span>
+            <span>{copied ? t.auth.features.copied : t.auth.features.copy}</span>
           </Button>
         </div>
 

@@ -65,7 +65,46 @@ async function verifyWebDashboard() {
   assert.ok(en.storage.title, 'en deve ter storage.title');
   assert.ok(en.realtime.title, 'en deve ter realtime.title');
   assert.ok(en.settings.title, 'en deve ter settings.title');
-  console.log('✅ Dicionários de internacionalização i18n (pt-BR e en) validados!');
+
+  // Paridade exata de chaves entre os idiomas (o typecheck pega em compile-time;
+  // isto protege contra dicionários importados parcialmente em runtime)
+  const flattenKeys = (value: unknown, prefix = ''): string[] => {
+    if (typeof value !== 'object' || value === null) return [prefix];
+    return Object.entries(value as Record<string, unknown>).flatMap(([key, child]) =>
+      flattenKeys(child, prefix ? `${prefix}.${key}` : key),
+    );
+  };
+  const ptKeys = flattenKeys(ptBR).sort();
+  const enKeys = flattenKeys(en).sort();
+  const onlyPt = ptKeys.filter((k) => !enKeys.includes(k));
+  const onlyEn = enKeys.filter((k) => !ptKeys.includes(k));
+  assert.deepStrictEqual(onlyPt, [], `Chaves sem tradução em en: ${onlyPt.join(', ')}`);
+  assert.deepStrictEqual(onlyEn, [], `Chaves sem tradução em pt-BR: ${onlyEn.join(', ')}`);
+
+  const getByPath = (dict: unknown, key: string) =>
+    key.split('.').reduce<any>((acc, part) => acc?.[part], dict);
+
+  // Nenhuma tradução pode ser vazia em nenhum idioma
+  for (const [name, dict] of [['pt-BR', ptBR], ['en', en]] as const) {
+    const emptyKeys = flattenKeys(dict).filter((key) => {
+      const value = getByPath(dict, key);
+      return typeof value !== 'string' || value.trim() === '';
+    });
+    assert.deepStrictEqual(emptyKeys, [], `Chaves ${name} vazias ou não-texto: ${emptyKeys.join(', ')}`);
+  }
+
+  // Placeholders ({name}) devem ser idênticos entre os idiomas
+  const placeholders = (value: string) => (value.match(/\{(\w+)\}/g) || []).sort().join(',');
+  const placeholderMismatch = ptKeys.filter(
+    (key) => placeholders(getByPath(ptBR, key)) !== placeholders(getByPath(en, key)),
+  );
+  assert.deepStrictEqual(
+    placeholderMismatch,
+    [],
+    `Placeholders divergentes entre pt-BR e en: ${placeholderMismatch.join(', ')}`,
+  );
+
+  console.log(`✅ Dicionários i18n (pt-BR e en) validados: ${ptKeys.length} chaves com paridade exata!`);
 
   console.log('\n🎉 Todos os testes de validação do Frontend Web passaram com sucesso!\n');
 }

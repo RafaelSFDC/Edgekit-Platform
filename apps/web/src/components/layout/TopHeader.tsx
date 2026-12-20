@@ -133,7 +133,7 @@ export const TopHeader: React.FC = () => {
             className="flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-medium border-emerald-500/30 text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 select-none"
           >
             <Zap className="size-3 text-emerald-500 fill-emerald-500" />
-            <span>Cloudflare Edge (Online)</span>
+            <span>{t.common.cloudflareOnline}</span>
           </Badge>
 
           {/* Avatar e Menu do Usuário */}
@@ -152,7 +152,7 @@ export const TopHeader: React.FC = () => {
             <DropdownMenuContent align="end" className="w-56">
               <DropdownMenuGroup>
                 <DropdownMenuLabel>
-                  <p className="font-semibold text-foreground truncate">Admin Studio</p>
+                  <p className="font-semibold text-foreground truncate">{t.common.adminStudio}</p>
                   <p className="text-[11px] text-muted-foreground font-mono font-normal truncate">
                     Cloudflare BaaS
                   </p>
@@ -166,7 +166,7 @@ export const TopHeader: React.FC = () => {
                 >
                   <div className="flex items-center gap-2">
                     <Globe className="size-4" />
-                    <span>{locale === 'pt-BR' ? 'Idioma' : 'Language'}</span>
+                    <span>{t.common.language}</span>
                   </div>
                   <span className="font-semibold text-[10px] uppercase bg-muted px-1.5 py-0.5 rounded border border-border/70 text-foreground">
                     {locale === 'pt-BR' ? 'PT-BR' : 'EN'}
@@ -179,12 +179,12 @@ export const TopHeader: React.FC = () => {
                     ) : (
                       <Sun className="size-4 text-amber-500" />
                     )}
-                    <span>{locale === 'pt-BR' ? 'Aparência' : 'Appearance'}</span>
+                    <span>{t.common.appearance}</span>
                   </div>
                   <span className="text-[11px] text-muted-foreground">
                     {resolvedTheme === 'dark'
-                      ? (locale === 'pt-BR' ? 'Escuro' : 'Dark')
-                      : (locale === 'pt-BR' ? 'Claro' : 'Light')}
+                      ? t.common.dark
+                      : t.common.light}
                   </span>
                 </DropdownMenuItem>
               </DropdownMenuGroup>
@@ -194,7 +194,7 @@ export const TopHeader: React.FC = () => {
                 onClick={() => logout()}
               >
                 <LogOut className="size-4" />
-                <span>{locale === 'pt-BR' ? 'Finalizar sessão' : 'Sign out'}</span>
+                <span>{t.common.signOut}</span>
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
