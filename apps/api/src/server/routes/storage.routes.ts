@@ -1,5 +1,5 @@
 import { Hono, type Context } from 'hono'
-import { eq, sql } from 'drizzle-orm'
+import { asc, count, desc, eq, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { AppEnv } from '../types'
 import { getDb } from '../db'
@@ -25,6 +25,7 @@ import {
   resolveBucketConfig,
   type BucketConfig,
 } from '../storage/access'
+import { resolveUploadMimeType } from '../storage/mime'
 import { getRequestCaller } from '../auth/caller'
 import { requireAuth, requireAdmin } from '../auth/middleware'
 import { publicErrorMessage } from '../errors'
@@ -47,6 +48,15 @@ async function loadBucketConfig(
         ? bucket.maxSizeBytes
         : DEFAULT_MAX_UPLOAD_BYTES,
   }
+}
+
+/** Inteiro dentro de [min, max]; valores ausentes, não finitos ou fracionários são truncados/limitados. */
+function parseBoundedInt(raw: string | undefined, fallback: number, min: number, max: number): number {
+  if (raw === undefined || raw === '') return fallback
+  const value = Number(raw)
+  if (Number.isNaN(value)) return fallback
+  // Infinity é clampeado ao extremo (1e999 com offset vira o máximo, não 0)
+  return Math.min(Math.max(Math.trunc(value), min), max)
 }
 
 function payloadTooLarge(c: Context<AppEnv>, maxSizeBytes: number) {
@@ -196,20 +206,37 @@ storageRoutes.get('/:bucket/list', requireAuth(), async (c) => {
     return forbiddenBucket(c, 'read')
   }
 
+  // SQLite exige LIMIT/OFFSET inteiros: frações, NaN e Infinity caem no limite.
+  const limit = parseBoundedInt(c.req.query('limit'), 100, 1, 1000)
+  const offset = parseBoundedInt(c.req.query('offset'), 0, 0, Number.MAX_SAFE_INTEGER)
+
   const db = await getDb()
 
-  const files = await db
-    .select()
-    .from(ekStorageObjects)
-    .where(eq(ekStorageObjects.bucket, bucket))
-    .all()
-
-  const visibleFiles =
+  // Filtro de dono aplicado no SQL (não depois de carregar o bucket inteiro)
+  const where =
     config.readRule === 'owner' && !caller.isPrivileged
-      ? files.filter((file) => Boolean(file.userId) && file.userId === caller.userId)
-      : files
+      ? sql`${ekStorageObjects.bucket} = ${bucket} AND ${ekStorageObjects.userId} = ${caller.userId}`
+      : eq(ekStorageObjects.bucket, bucket)
 
-  return c.json({ success: true, data: visibleFiles })
+  const [files, totalRow] = await Promise.all([
+    db
+      .select()
+      .from(ekStorageObjects)
+      .where(where)
+      .orderBy(desc(ekStorageObjects.createdAt), asc(ekStorageObjects.key))
+      .limit(limit)
+      .offset(offset)
+      .all(),
+    db.select({ total: count() }).from(ekStorageObjects).where(where).get(),
+  ])
+
+  const total = Number(totalRow?.total ?? files.length)
+
+  return c.json({
+    success: true,
+    data: files,
+    meta: { total, limit, offset, hasMore: offset + files.length < total },
+  })
 })
 
 // Gerar URL pré-assinada segura para um arquivo
@@ -325,7 +352,9 @@ storageRoutes.post('/:bucket/upload', requireAuth(), async (c) => {
       )
     }
 
-    const mimeType = file.type || 'application/octet-stream'
+    // O content-type da parte multipart vem do cliente: decide pelos magic bytes.
+    const fileBytes = await file.arrayBuffer()
+    const mimeType = resolveUploadMimeType(file.type, new Uint8Array(fileBytes))
 
     // Validação de Política do Bucket (tamanho máximo e MIME types permitidos)
     const policyCheck = await validateBucketPolicy(bucket, file.size, mimeType)
@@ -365,7 +394,7 @@ storageRoutes.post('/:bucket/upload', requireAuth(), async (c) => {
     const metadata = await uploadFile({
       bucket,
       key,
-      fileData: file.stream(),
+      fileData: fileBytes,
       mimeType,
       fileName: file.name,
       size: file.size,

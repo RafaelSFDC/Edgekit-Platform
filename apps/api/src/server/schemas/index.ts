@@ -12,7 +12,8 @@ export const AdminSetupSchema = z.object({
 export type AdminSetupInput = z.infer<typeof AdminSetupSchema>
 
 export const AdminLoginSchema = z.object({
-  email: z.string().trim().email('E-mail informado é inválido'),
+  // _ek_admins grava o e-mail em minúsculas; normaliza antes do lookup
+  email: z.string().trim().toLowerCase().email('E-mail informado é inválido'),
   password: z.string().min(1, 'Senha é obrigatória'),
 })
 

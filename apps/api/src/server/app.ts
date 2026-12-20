@@ -175,9 +175,15 @@ app.get('/openapi.json', (c) => {
       },
       '/api/v1/storage/{bucket}/list': {
         get: {
-          summary: 'Listar arquivos em um bucket de storage',
-          parameters: [{ name: 'bucket', in: 'path', required: true, schema: { type: 'string' } }],
-          responses: { '200': { description: 'Lista de arquivos' } },
+          summary: 'Listar arquivos em um bucket de storage (paginado)',
+          parameters: [
+            { name: 'bucket', in: 'path', required: true, schema: { type: 'string' } },
+            { name: 'limit', in: 'query', required: false, schema: { type: 'integer', default: 100, maximum: 1000 } },
+            { name: 'offset', in: 'query', required: false, schema: { type: 'integer', default: 0 } },
+          ],
+          responses: {
+            '200': { description: 'Arquivos com meta { total, limit, offset, hasMore }' },
+          },
         },
       },
       '/api/v1/storage/{bucket}/upload': {

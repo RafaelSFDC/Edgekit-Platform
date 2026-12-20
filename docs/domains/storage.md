@@ -25,7 +25,7 @@ Cada bucket de arquivos é cadastrado e gerenciado na tabela `_ek_storage_bucket
 * **`name`:** Nome identificador único do bucket (ex: `documentos`, `avatares`, `relatorios`).
 * **`isPublic`:** Booleano que define se os arquivos podem ser baixados publicamente ou se exigem autenticação/URL assinada.
 * **`maxSizeBytes`:** Limite máximo permitido por arquivo em bytes (ex: `5242880` para 5MB). Uploads maiores são rejeitados imediatamente no gateway com **HTTP 403 `POLICY_VIOLATION`**.
-* **`allowedMimeTypes`:** Lista JSON de tipos MIME autorizados (ex: `["image/*", "application/pdf"]`). Arquivos executáveis ou tipos não autorizados são bloqueados antes da gravação.
+* **`allowedMimeTypes`:** Lista JSON de tipos MIME autorizados (ex: `["image/*", "application/pdf"]`). Arquivos executáveis ou tipos não autorizados são bloqueados antes da gravação. O tipo efetivo é decidido pelos magic bytes do arquivo (PNG, JPEG, GIF, WEBP, PDF, ZIP, gzip, MP4, WAV, OGG, FLAC, MP3, WebM) e por conteúdo de marcação (HTML/SVG, inclusive após BOM); o `content-type` declarado pelo cliente só prevalece para contêineres compatíveis (ex.: docx como ZIP, HEIC como MP4), dentro de imagem/áudio/vídeo, para marcação declarada como texto/XML, ou quando não há assinatura conhecida. Marcação nunca herda um tipo de imagem.
 * **`readRule` & `writeRule`:** Regras declarativas de acesso (`public`, `authenticated`, `admin`).
 
 ---
@@ -93,7 +93,7 @@ Isso garante que um vídeo de 500MB não precise ser carregado integralmente na 
 | `GET` | `/api/v1/storage/buckets` | Lista buckets cadastrados e suas políticas | Público / Admin |
 | `POST` | `/api/v1/storage/buckets` | Cria novo bucket com cotas e restrições | Admin / Service Role |
 | `PUT` | `/api/v1/storage/buckets/:name` | Atualiza políticas do bucket | Admin / Service Role |
-| `GET` | `/api/v1/storage/:bucket/list` | Lista arquivos armazenados no bucket | Conforme política |
+| `GET` | `/api/v1/storage/:bucket/list` | Lista arquivos do bucket com paginação (`?limit=100&offset=0`, máx. 1000) e `meta: { total, limit, offset, hasMore }`. O SDK expõe `list({ limit, offset })`; clientes antigos recebem no máximo 100 itens por padrão | Conforme política |
 | `POST` | `/api/v1/storage/:bucket/upload` | Upload multipart/form-data com validação | Conforme política |
 | `POST` | `/api/v1/storage/:bucket/signed-url` | Gera URL assinada com HMAC-SHA256 | Usuário Autenticado |
 | `GET` | `/api/v1/storage/:bucket/file/*` | Download ou streaming com Range header | Público ou Assinado |

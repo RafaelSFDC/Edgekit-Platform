@@ -81,6 +81,22 @@ export interface RealtimeChannel {
   unsubscribe(): void
 }
 
+/**
+ * A API serializa listas de `in`/`not_in` separadas por vírgula na query string,
+ * sem escape. Um valor com vírgula seria silenciosamente dividido, então falha
+ * cedo com uma mensagem clara em vez de filtrar errado.
+ */
+function joinListValues(operator: 'in' | 'not_in', values: any[]): string {
+  const serialized = values.map((value) => String(value))
+  const withComma = serialized.find((value) => value.includes(','))
+  if (withComma !== undefined) {
+    throw new Error(
+      `O valor "${withComma}" contém vírgula e não pode ser usado em ${operator}() pela query string. Use a consulta estruturada (POST /:table/query).`,
+    )
+  }
+  return serialized.join(',')
+}
+
 export function createEdgekitClient(options: EdgekitClientOptions) {
   const rawUrl = options.url || options.baseUrl || ''
   const baseUrl = rawUrl.replace(/\/+$/, '')
@@ -299,11 +315,11 @@ export function createEdgekitClient(options: EdgekitClientOptions) {
         return builder
       },
       in(col: string, values: any[]) {
-        params.set(col, `in:${values.join(',')}`)
+        params.set(col, `in:${joinListValues('in', values)}`)
         return builder
       },
       notIn(col: string, values: any[]) {
-        params.set(col, `not_in:${values.join(',')}`)
+        params.set(col, `not_in:${joinListValues('not_in', values)}`)
         return builder
       },
       is(col: string, val: null | boolean | string) {
@@ -447,6 +463,20 @@ export function createEdgekitClient(options: EdgekitClientOptions) {
       ...builder,
       insert(recordOrRecords: any): InsertBuilder<T> {
         let selectClause = ''
+
+        // A API sempre devolve a linha completa; a projeção pedida é aplicada aqui
+        // para que select() tenha efeito real.
+        const project = (rows: any) => {
+          if (!selectClause) return rows
+          const cols = selectClause.split(',').map((s) => s.trim()).filter(Boolean)
+          if (cols.length === 0 || cols.includes('*')) return rows
+          const pick = (row: any) => {
+            if (!row || typeof row !== 'object') return row
+            return Object.fromEntries(cols.filter((col) => col in row).map((col) => [col, row[col]]))
+          }
+          return Array.isArray(rows) ? rows.map(pick) : pick(rows)
+        }
+
         const execInsert = async (): Promise<QueryResult<any>> => {
           try {
             const q = selectClause ? `?select=${encodeURIComponent(selectClause)}` : ''
@@ -461,7 +491,7 @@ export function createEdgekitClient(options: EdgekitClientOptions) {
             if (!res.ok || !json.success) {
               return { data: null, error: new Error(json.error?.message || 'Insert error') }
             }
-            return { data: json.data, error: null }
+            return { data: project(json.data), error: null }
           } catch (err: any) {
             return { data: null, error: err }
           }
@@ -486,6 +516,14 @@ export function createEdgekitClient(options: EdgekitClientOptions) {
         return {
           eq(col: string, id: any): MutationBuilder<T> {
             const execUpdate = async (): Promise<QueryResult<any>> => {
+              // A API de mutação é endereçada por id; filtros por outra coluna não
+              // existem, então não finge que aplica o filtro.
+              if (col !== 'id') {
+                return {
+                  data: null,
+                  error: new Error(`Update por filtro não é suportado: use eq('id', valor) (recebido "${col}").`),
+                }
+              }
               try {
                 const res = await customFetch(
                   `${baseUrl}/api/v1/db/${table}/${id}`,
@@ -517,6 +555,12 @@ export function createEdgekitClient(options: EdgekitClientOptions) {
         return {
           eq(col: string, id: any): MutationBuilder<T> {
             const execDelete = async (): Promise<QueryResult<any>> => {
+              if (col !== 'id') {
+                return {
+                  data: null,
+                  error: new Error(`Delete por filtro não é suportado: use eq('id', valor) (recebido "${col}").`),
+                }
+              }
               try {
                 const res = await customFetch(
                   `${baseUrl}/api/v1/db/${table}/${id}`,
@@ -615,10 +659,18 @@ export function createEdgekitClient(options: EdgekitClientOptions) {
           const json: any = await res.json()
           return { data: json, error: !res.ok ? new Error(json.error?.message || 'Delete error') : null }
         },
-        async list() {
-          const res = await customFetch(`${baseUrl}/api/v1/storage/${bucket}/list`, req())
+        async list(options: { limit?: number; offset?: number } = {}) {
+          const params = new URLSearchParams()
+          if (options.limit !== undefined) params.set('limit', String(options.limit))
+          if (options.offset !== undefined) params.set('offset', String(options.offset))
+          const queryString = params.toString() ? `?${params.toString()}` : ''
+          const res = await customFetch(`${baseUrl}/api/v1/storage/${bucket}/list${queryString}`, req())
           const json: any = await res.json()
-          return { data: json.data || [], error: !res.ok ? new Error(json.error?.message || 'List error') : null }
+          return {
+            data: json.data || [],
+            meta: json.meta,
+            error: !res.ok ? new Error(json.error?.message || 'List error') : null,
+          }
         },
         async createSignedUrl(path: string, expiresInSeconds = 3600) {
           const res = await customFetch(

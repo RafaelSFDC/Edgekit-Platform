@@ -238,6 +238,21 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
     adminCookie = res.headers.get('set-cookie')?.split(';')[0] || adminCookie
   })
 
+  it('POST /api/v1/admin/login aceita e-mail em caixa mista (normaliza antes do lookup)', async () => {
+    const res = await app.request('/api/v1/admin/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: '  OWNER@Edgekit.Dev ',
+        password: 'senha-segura-owner-123',
+      }),
+    })
+
+    expect(res.status).toBe(200)
+    const json: any = await res.json()
+    expect(json.authenticated).toBe(true)
+  })
+
   it('POST /api/v1/admin/login com senha incorreta retorna 401', async () => {
     const res = await app.request('/api/v1/admin/login', {
       method: 'POST',
@@ -974,7 +989,173 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       expect(json.success).toBe(true)
       expect(json.data.key).toBeDefined()
       expect(json.data.isPublic).toBe(false)
+      expect(json.data.mimeType).toBe('text/plain')
       uploadedFileKey = json.data.key
+    })
+
+    it('GET /api/v1/storage/:bucket/list pagina com limit/offset e devolve meta', async () => {
+      const res = await app.request(`/api/v1/storage/${createdBucketName}/list?limit=1`, {
+        headers: { Cookie: adminCookie },
+      })
+
+      expect(res.status).toBe(200)
+      const json: any = await res.json()
+      expect(json.success).toBe(true)
+      expect(json.data).toHaveLength(1)
+      expect(json.meta.limit).toBe(1)
+      expect(json.meta.offset).toBe(0)
+      // Neste ponto o bucket tem exatamente o arquivo enviado acima
+      expect(json.meta.total).toBe(1)
+      expect(json.meta.hasMore).toBe(false)
+      expect(json.data[0].key).toBe(uploadedFileKey)
+
+      const secondPage = await app.request(`/api/v1/storage/${createdBucketName}/list?limit=1&offset=1`, {
+        headers: { Cookie: adminCookie },
+      })
+      const secondJson: any = await secondPage.json()
+      expect(secondJson.data).toHaveLength(0)
+
+      // Valores fracionários/gigantes não podem virar LIMIT/OFFSET inválidos (500)
+      const odd = await app.request(`/api/v1/storage/${createdBucketName}/list?limit=1.5&offset=1.5`, {
+        headers: { Cookie: adminCookie },
+      })
+      expect(odd.status).toBe(200)
+      const oddJson: any = await odd.json()
+      expect(oddJson.meta.limit).toBe(1)
+      expect(oddJson.meta.offset).toBe(1)
+
+      const huge = await app.request(`/api/v1/storage/${createdBucketName}/list?offset=1e999`, {
+        headers: { Cookie: adminCookie },
+      })
+      expect(huge.status).toBe(200)
+      const hugeJson: any = await huge.json()
+      // Infinity é clampado ao máximo (não volta para a primeira página)
+      expect(Number.isSafeInteger(hugeJson.meta.offset)).toBe(true)
+      expect(hugeJson.meta.offset).toBe(Number.MAX_SAFE_INTEGER)
+      expect(hugeJson.data).toHaveLength(0)
+
+      // hasMore=true quando existe mais de uma linha
+      const db = await getDb()
+      await db.insert(ekStorageObjects).values({
+        id: 'extra-pagination-row',
+        bucket: createdBucketName,
+        key: 'extra/row.txt',
+        name: 'row.txt',
+        size: 1,
+        mimeType: 'text/plain',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      })
+      try {
+        const more = await app.request(`/api/v1/storage/${createdBucketName}/list?limit=1`, {
+          headers: { Cookie: adminCookie },
+        })
+        const moreJson: any = await more.json()
+        expect(moreJson.meta.total).toBe(2)
+        expect(moreJson.meta.hasMore).toBe(true)
+      } finally {
+        await db.delete(ekStorageObjects).where(eq(ekStorageObjects.id, 'extra-pagination-row'))
+      }
+    })
+
+    it('GET /api/v1/storage/:bucket/list com readRule owner só mostra os próprios objetos', async () => {
+      const createBucket = await app.request('/api/v1/storage/buckets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({ name: 'owner-only-docs', readRule: 'owner', writeRule: 'authenticated' }),
+      })
+      expect(createBucket.status).toBe(201)
+
+      const boundary = '----OwnerBoundary'
+      const body = [
+        `--${boundary}`,
+        'Content-Disposition: form-data; name="file"; filename="admin.txt"',
+        'Content-Type: text/plain',
+        '',
+        'arquivo do admin',
+        `--${boundary}--`,
+      ].join('\r\n')
+
+      const upload = await app.request('/api/v1/storage/owner-only-docs/upload', {
+        method: 'POST',
+        headers: { 'Content-Type': `multipart/form-data; boundary=${boundary}`, Cookie: adminCookie },
+        body,
+      })
+      expect(upload.status).toBe(201)
+
+      const adminList = await app.request('/api/v1/storage/owner-only-docs/list', {
+        headers: { Cookie: adminCookie },
+      })
+      const adminJson: any = await adminList.json()
+      expect(adminJson.data).toHaveLength(1)
+
+      const signIn = await app.request('/api/v1/auth/sign-in/email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'appuser@edgekit.dev', password: 'senha-app-user-123' }),
+      })
+      expect(signIn.status).toBe(200)
+      const userCookie = signIn.headers.get('set-cookie')?.split(';')[0] || ''
+
+      const userList = await app.request('/api/v1/storage/owner-only-docs/list', {
+        headers: { Cookie: userCookie },
+      })
+      expect(userList.status).toBe(200)
+      const userJson: any = await userList.json()
+      expect(userJson.data).toHaveLength(0)
+      expect(userJson.meta.total).toBe(0)
+    })
+
+    it('HTML rotulado como image/png é tratado como text/html e barrado pela política do bucket', async () => {
+      const boundary = '----SpoofBoundary'
+      const body = [
+        `--${boundary}`,
+        'Content-Disposition: form-data; name="file"; filename="evil.png"',
+        'Content-Type: image/png',
+        '',
+        '<html><script>alert(1)</script></html>',
+        `--${boundary}--`,
+      ].join('\r\n')
+
+      const res = await app.request(`/api/v1/storage/${createdBucketName}/upload`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': `multipart/form-data; boundary=${boundary}`,
+          Cookie: adminCookie,
+        },
+        body,
+      })
+
+      expect(res.status).toBe(403)
+      expect((await res.json() as any).error.code).toBe('POLICY_VIOLATION')
+    })
+
+    it('MIME efetivo é derivado dos bytes: HTML declarado como imagem é gravado como text/html em bucket aberto', async () => {
+      const boundary = '----OpenBoundary'
+      const body = [
+        `--${boundary}`,
+        'Content-Disposition: form-data; name="file"; filename="page.png"',
+        'Content-Type: image/png',
+        '',
+        '<!doctype html><html><body>oi</body></html>',
+        `--${boundary}--`,
+      ].join('\r\n')
+
+      const res = await app.request('/api/v1/storage/default/upload', {
+        method: 'POST',
+        headers: {
+          'Content-Type': `multipart/form-data; boundary=${boundary}`,
+          Cookie: adminCookie,
+        },
+        body,
+      })
+
+      expect(res.status).toBe(201)
+      const json: any = await res.json()
+      expect(json.data.mimeType).toBe('text/html')
+
+      const db = await getDb()
+      await db.delete(ekStorageObjects).where(eq(ekStorageObjects.key, json.data.key))
     })
 
     it('Upload acima do limite do bucket é recusado com 413 antes de bufferizar', async () => {

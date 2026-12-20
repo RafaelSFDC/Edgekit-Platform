@@ -438,10 +438,18 @@ export async function runSql(query: string): Promise<SqlQueryResult> {
 // =========================================================================
 
 export async function fetchFiles(bucket = 'default'): Promise<StorageFile[]> {
-  const { json } = await apiRequest(`/api/v1/storage/${encodeURIComponent(bucket)}/list`, {
-    errorMessage: 'Falha ao listar arquivos do storage R2.',
-  });
-  return json.data?.objects || json.data || [];
+  const pageSize = 1000;
+  const all: StorageFile[] = [];
+  for (let offset = 0, pages = 0; pages < 1000; offset += pageSize, pages++) {
+    const { json } = await apiRequest(
+      `/api/v1/storage/${encodeURIComponent(bucket)}/list?limit=${pageSize}&offset=${offset}`,
+      { errorMessage: 'Falha ao listar arquivos do storage R2.' },
+    );
+    const page: StorageFile[] = json.data?.objects || json.data || [];
+    all.push(...page);
+    if (!json.meta?.hasMore || page.length === 0) break;
+  }
+  return all;
 }
 
 export async function uploadFile(bucket: string, file: File, folderPath = ''): Promise<any> {

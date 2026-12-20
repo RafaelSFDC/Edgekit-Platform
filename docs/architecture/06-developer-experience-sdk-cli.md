@@ -21,7 +21,7 @@ export const edgekit = createEdgekitClient<Database>({
 ```
 
 ### 1.2. Consultas e Mutações no Banco de Dados (Database)
-Ao contrário do SDK legado (que ignorava o nome da coluna no `update` e no `delete`), a nova API respeita estritamente os critérios informados:
+`update` e `delete` são endereçados por `id` (é o que a API de mutação expõe). Usar `eq` com outra coluna retorna um erro explícito em vez de ignorar o filtro silenciosamente. `in`/`notIn` recusam valores com vírgula, porque a serialização da query string não tem escape (use a consulta estruturada para esses casos).
 
 ```typescript
 // 1. SELECT com filtros encadeados e ordenação
@@ -43,13 +43,13 @@ const { data: newPost, error: insertError } = await edgekit
     status: 'draft',
   })
 
-// 3. UPDATE por coluna arbitrária (Corrigido da versão legada)
+// 3. UPDATE por id (outra coluna retorna erro explícito)
 const { data: updated, error: updateError } = await edgekit
   .from('posts')
   .update({ status: 'archived' })
-  .eq('category_id', 'cat_789') // Aplica o filtro na coluna real!
+  .eq('id', 'post_456')
 
-// 4. DELETE com múltiplos critérios
+// 4. DELETE por id
 const { error: deleteError } = await edgekit
   .from('posts')
   .delete()

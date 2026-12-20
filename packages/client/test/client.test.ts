@@ -257,6 +257,64 @@ describe('@edgekit/platform-client — Suíte Canônica do SDK (2026)', () => {
       expect(data?.name).toBe('John Doe')
     })
 
+    it('insert().select(colunas) projeta de fato a resposta', async () => {
+      const mockFetch = vi.fn().mockImplementation(async () => ({
+        ok: true,
+        json: async () => ({ success: true, data: [{ id: 'item_1', name: 'John', email: 'john@example.com' }] }),
+      }))
+
+      const client = createClient({ url: fakeBaseUrl, fetch: mockFetch as any })
+      const { data, error } = await client.from('users').insert({ name: 'John' }).select('id,name')
+
+      expect(error).toBeNull()
+      expect(data).toEqual([{ id: 'item_1', name: 'John' }])
+
+      // '*' na lista desativa a projeção
+      const wildcard = await client.from('users').insert({ name: 'John' }).select('*, id')
+      expect(wildcard.data).toEqual([{ id: 'item_1', name: 'John', email: 'john@example.com' }])
+    })
+
+    it('insert().select(colunas) projeta também resposta de objeto único', async () => {
+      const mockFetch = vi.fn().mockImplementation(async () => ({
+        ok: true,
+        json: async () => ({ success: true, data: { id: 'item_1', name: 'John', email: 'john@example.com' } }),
+      }))
+
+      const client = createClient({ url: fakeBaseUrl, fetch: mockFetch as any })
+      const { data, error } = await client.from('users').insert({ name: 'John' }).select('id,email')
+
+      expect(error).toBeNull()
+      expect(data).toEqual({ id: 'item_1', email: 'john@example.com' })
+    })
+
+    it('update().eq() com coluna diferente de id falha sem disparar requisição', async () => {
+      const mockFetch = vi.fn()
+      const client = createClient({ url: fakeBaseUrl, fetch: mockFetch as any })
+
+      const { data, error } = await client.from('users').update({ name: 'X' }).eq('email', 'a@b.c')
+
+      expect(data).toBeNull()
+      expect(error?.message).toContain("use eq('id', valor)")
+      expect(mockFetch).not.toHaveBeenCalled()
+    })
+
+    it('delete().eq() com coluna diferente de id falha sem disparar requisição', async () => {
+      const mockFetch = vi.fn()
+      const client = createClient({ url: fakeBaseUrl, fetch: mockFetch as any })
+
+      const { data, error } = await client.from('users').delete().eq('name', 'John')
+
+      expect(data).toBeNull()
+      expect(error?.message).toContain("use eq('id', valor)")
+      expect(mockFetch).not.toHaveBeenCalled()
+    })
+
+    it('in() e notIn() recusam valores com vírgula em vez de filtrar errado', () => {
+      const client = createClient({ url: fakeBaseUrl })
+      expect(() => client.from('users').in('name', ['ok', 'a,b'])).toThrow(/vírgula/)
+      expect(() => client.from('users').notIn('name', ['a,b'])).toThrow(/vírgula/)
+    })
+
     it('delete().eq() é diretamente awaitable (Thenable)', async () => {
       let capturedUrl = ''
       let capturedMethod = ''
@@ -327,6 +385,29 @@ describe('@edgekit/platform-client — Suíte Canônica do SDK (2026)', () => {
       const client = createClient({ url: fakeBaseUrl })
       const { data } = client.storage.from('avatars').getPublicUrl('user-1/profile.png')
       expect(data.publicUrl).toBe(`${fakeBaseUrl}/api/v1/storage/avatars/file/user-1/profile.png`)
+    })
+
+    it('storage.list({ limit, offset }) envia a paginação e devolve meta', async () => {
+      let capturedUrl = ''
+      const mockFetch = vi.fn().mockImplementation(async (url: string) => {
+        capturedUrl = url
+        return {
+          ok: true,
+          json: async () => ({
+            success: true,
+            data: [{ key: 'a.txt' }],
+            meta: { total: 3, limit: 1, offset: 2, hasMore: false },
+          }),
+        }
+      })
+      const client = createClient({ url: fakeBaseUrl, fetch: mockFetch as any })
+
+      const { data, meta, error } = await client.storage.from('docs').list({ limit: 1, offset: 2 })
+
+      expect(error).toBeNull()
+      expect(capturedUrl).toBe(`${fakeBaseUrl}/api/v1/storage/docs/list?limit=1&offset=2`)
+      expect(data).toHaveLength(1)
+      expect(meta).toEqual({ total: 3, limit: 1, offset: 2, hasMore: false })
     })
   })
 
