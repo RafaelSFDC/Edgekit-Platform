@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { AppDatabase } from '../db'
 import { ekAdmins, ekAdminSessions, type ekAdmins as ekAdminsTable } from '../db/schema'
@@ -6,6 +6,25 @@ import type { AdminUser } from '../types'
 import { timingSafeEqualString } from './timing'
 
 export type AdminRow = typeof ekAdminsTable.$inferSelect
+
+/**
+ * Cria o primeiro admin de forma atômica: a linha só é inserida se `_ek_admins`
+ * ainda estiver vazia. Retorna false quando outra requisição concorrente já
+ * criou o proprietário (evita dois owners em um setup simultâneo).
+ */
+export async function claimInitialAdmin(
+  db: AppDatabase,
+  admin: { id: string; name: string; email: string; password: string; createdAt: Date },
+): Promise<boolean> {
+  const nowSeconds = Math.floor(admin.createdAt.getTime() / 1000)
+  const rows: unknown[] = await db.all(sql`
+    INSERT INTO _ek_admins (id, name, email, password, role, created_at, updated_at)
+    SELECT ${admin.id}, ${admin.name}, ${admin.email}, ${admin.password}, 'owner', ${nowSeconds}, ${nowSeconds}
+    WHERE NOT EXISTS (SELECT 1 FROM _ek_admins)
+    RETURNING id
+  `)
+  return Array.isArray(rows) && rows.length > 0
+}
 
 const ITERATIONS = 100_000
 const KEY_LENGTH = 256 // bits

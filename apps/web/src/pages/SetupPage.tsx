@@ -106,6 +106,8 @@ export const SetupPage: React.FC = () => {
       const msg = err.message || 'Falha ao concluir o setup inicial da plataforma.';
       setError(msg);
       toast.error(msg);
+      // Pode ter perdido a corrida para outro setup: atualiza o estado da página.
+      await checkSetup();
     } finally {
       setIsSubmitting(false);
     }

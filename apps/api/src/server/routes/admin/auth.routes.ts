@@ -12,6 +12,7 @@ import {
   verifyPassword,
   createAdminSession,
   revokeAdminSession,
+  claimInitialAdmin,
   ADMIN_COOKIE_NAME,
   HOST_ADMIN_COOKIE_NAME,
 } from '../../auth/admin-auth'
@@ -131,58 +132,84 @@ authRoutes.post('/setup', async (c) => {
     const adminId = nanoid()
     const now = new Date()
 
-    // 1. Cadastra o Proprietário no banco interno _ek_admins
-    await db.insert(ekAdmins).values({
+    // 1. Reivindica o primeiro admin de forma atômica (INSERT ... WHERE NOT EXISTS).
+    // Duas requisições concorrentes não conseguem mais criar dois owners.
+    const claimed = await claimInitialAdmin(db, {
       id: adminId,
       name: name.trim(),
       email: email.trim().toLowerCase(),
       password: passwordHash,
-      role: 'owner',
       createdAt: now,
-      updatedAt: now,
     })
 
-    // 2. Cria a sessão inicial do Admin e define cookie HttpOnly seguro
-    const sessionMeta = {
-      ipAddress: c.req.header('cf-connecting-ip') || c.req.header('x-real-ip') || '127.0.0.1',
-      userAgent: c.req.header('user-agent'),
+    if (!claimed) {
+      return c.json(
+        {
+          success: false,
+          error: {
+            code: 'SETUP_ALREADY_COMPLETED',
+            message: 'O setup inicial já foi concluído. Esta instância já possui um proprietário registrado.',
+          },
+        },
+        403,
+      )
     }
-    const { token: sessionToken } = await createAdminSession(db, adminId, sessionMeta)
 
-    const isLocalhost =
-      isLocalhostOrigin(c.req.header('origin') || '') ||
-      c.req.url.includes('localhost') ||
-      c.req.url.includes('127.0.0.1')
-    const isHttps = c.req.url.startsWith('https://')
+    // 2. Cria a sessão inicial do Admin e define cookie HttpOnly seguro.
+    // A partir daqui o setup já está concluído: falhas de sessão/chaves/auditoria
+    // são logadas, mas não transformam um setup bem-sucedido em erro 500.
+    try {
+      const sessionMeta = {
+        ipAddress: c.req.header('cf-connecting-ip') || c.req.header('x-real-ip') || '127.0.0.1',
+        userAgent: c.req.header('user-agent'),
+      }
+      const { token: sessionToken } = await createAdminSession(db, adminId, sessionMeta)
 
-    setCookie(c, ADMIN_COOKIE_NAME, sessionToken, {
-      httpOnly: true,
-      secure: !isLocalhost && isHttps,
-      sameSite: 'Lax',
-      path: '/',
-      maxAge: 60 * 60 * 24 * 7, // 7 dias
-    })
+      const isLocalhost =
+        isLocalhostOrigin(c.req.header('origin') || '') ||
+        c.req.url.includes('localhost') ||
+        c.req.url.includes('127.0.0.1')
+      const isHttps = c.req.url.startsWith('https://')
 
-    if (!isLocalhost && isHttps) {
-      setCookie(c, HOST_ADMIN_COOKIE_NAME, sessionToken, {
+      setCookie(c, ADMIN_COOKIE_NAME, sessionToken, {
         httpOnly: true,
-        secure: true,
+        secure: !isLocalhost && isHttps,
         sameSite: 'Lax',
         path: '/',
-        maxAge: 60 * 60 * 24 * 7,
+        maxAge: 60 * 60 * 24 * 7, // 7 dias
       })
+
+      if (!isLocalhost && isHttps) {
+        setCookie(c, HOST_ADMIN_COOKIE_NAME, sessionToken, {
+          httpOnly: true,
+          secure: true,
+          sameSite: 'Lax',
+          path: '/',
+          maxAge: 60 * 60 * 24 * 7,
+        })
+      }
+    } catch (sessionErr) {
+      console.error('[Admin] Setup concluído, mas falhou ao criar a sessão inicial:', sessionErr)
     }
 
     // 3. Garante as chaves de API iniciais no banco
-    await ensureDefaultKeys(db)
+    try {
+      await ensureDefaultKeys(db)
+    } catch (keysErr) {
+      console.error('[Admin] Setup concluído, mas falhou ao gerar as chaves iniciais:', keysErr)
+    }
 
-    await recordAudit(c, {
-      action: 'admin.setup',
-      entity: 'admin',
-      entityId: adminId,
-      details: { email: email.trim().toLowerCase() },
-      actor: { type: 'admin', id: adminId },
-    })
+    try {
+      await recordAudit(c, {
+        action: 'admin.setup',
+        entity: 'admin',
+        entityId: adminId,
+        details: { email: email.trim().toLowerCase() },
+        actor: { type: 'admin', id: adminId },
+      })
+    } catch (auditErr) {
+      console.error('[Admin] Setup concluído, mas falhou ao registrar auditoria:', auditErr)
+    }
 
     return c.json(
       {
@@ -200,8 +227,9 @@ authRoutes.post('/setup', async (c) => {
       201,
     )
   } catch (err: any) {
+    console.error('[Admin] Falha no setup inicial:', err)
     return c.json(
-      { success: false, error: { message: `Falha ao concluir setup: ${err.message}` } },
+      { success: false, error: { code: 'SETUP_FAILED', message: 'Falha ao concluir o setup inicial.' } },
       500,
     )
   }
