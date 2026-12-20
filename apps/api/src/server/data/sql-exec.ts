@@ -17,7 +17,10 @@ export async function executeBatchQueries(db: AppDatabase, queries: SQL[]): Prom
       for (const q of queries) {
         try {
           results.push(tx.all(q))
-        } catch {
+        } catch (err) {
+          // Só repete como escrita quando o erro é "não retorna dados": qualquer
+          // outro erro pode ter vindo depois da execução e não deve ser reexecutado.
+          if (!isNonReturningStatementError(err)) throw err
           results.push(tx.run(q))
         }
       }
@@ -32,7 +35,8 @@ export async function executeBatchQueries(db: AppDatabase, queries: SQL[]): Prom
     for (const q of queries) {
       try {
         results.push(await db.all(q))
-      } catch {
+      } catch (err) {
+        if (!isNonReturningStatementError(err)) throw err
         results.push(await db.run(q))
       }
     }
@@ -44,6 +48,11 @@ export async function executeBatchQueries(db: AppDatabase, queries: SQL[]): Prom
     } catch {}
     throw err
   }
+}
+
+/** Erro do driver indicando que o statement não produz linhas (ex.: INSERT sem RETURNING). */
+function isNonReturningStatementError(err: unknown): boolean {
+  return err instanceof Error && /does not return data/i.test(err.message)
 }
 
 export interface SelectQueryOptions {
@@ -89,12 +98,18 @@ export async function runSelectQuery(
     const finalSql = sql.join(queryChunks, sql.raw(''))
     const finalCountSql = sql.join(countChunks, sql.raw(''))
 
-    const [rawRows, countResult]: [any[], any] = await Promise.all([
-      db.all(finalSql),
-      db.all(finalCountSql),
-    ])
+    const rawRows: any[] = await db.all(finalSql)
 
-    const total = countResult?.[0]?.total ?? rawRows.length
+    // Página incompleta a partir do início: o total é o próprio tamanho do resultado.
+    // Evita um segundo SELECT COUNT(*) (dobro de leitura) na maioria das consultas.
+    let total: any
+    if (offset === 0 && rawRows.length < limit) {
+      total = rawRows.length
+    } else {
+      const countResult: any = await db.all(finalCountSql)
+      total = countResult?.[0]?.total ?? rawRows.length
+    }
+
     const rows = await expandRelations(db, table, rawRows, expandParam, c)
 
     if (single === true) {

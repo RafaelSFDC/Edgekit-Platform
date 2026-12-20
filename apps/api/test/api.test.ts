@@ -1890,6 +1890,7 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       attachment: any = null
       sentMessages: string[] = []
       closed: { code?: number; reason?: string } | null = null
+      bufferedAmount = 0
 
       serializeAttachment(val: any) {
         this.attachment = JSON.parse(JSON.stringify(val))
@@ -1907,6 +1908,44 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
         this.closed = { code, reason }
       }
     }
+
+    it('DO fecha consumidor lento em vez de acumular buffer sem limite', async () => {
+      const { RealtimeDurableObject } = await import('../src/server/realtime/durable-object')
+      const mockState = new MockDurableObjectState()
+      const doInstance = new RealtimeDurableObject(mockState as any, {})
+
+      const slow = new MockWebSocket()
+      slow.bufferedAmount = 2 * 1024 * 1024
+      slow.serializeAttachment({
+        userId: 'usr_slow',
+        userName: 'Slow',
+        channels: ['room'],
+        connectedAt: Date.now(),
+      })
+      mockState.acceptWebSocket(slow, [])
+
+      const fast = new MockWebSocket()
+      fast.serializeAttachment({
+        userId: 'usr_fast',
+        userName: 'Fast',
+        channels: ['room'],
+        connectedAt: Date.now(),
+      })
+      mockState.acceptWebSocket(fast, [])
+
+      const delivered = (doInstance as any).broadcast('room', {
+        id: 'msg_1',
+        channel: 'room',
+        event: 'test',
+        payload: {},
+        timestamp: Date.now(),
+      })
+
+      expect(slow.closed?.code).toBe(1013)
+      expect(slow.sentMessages).toHaveLength(0)
+      expect(fast.sentMessages).toHaveLength(1)
+      expect(delivered).toBe(1)
+    })
 
     it('Fechamento conclui o handshake e não duplica presence.leave', async () => {
       const { RealtimeDurableObject } = await import('../src/server/realtime/durable-object')
@@ -3579,6 +3618,26 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       expect(rangeRes2.headers.get('content-range')).toContain('bytes 10-14/')
       const partialText2 = await rangeRes2.text()
       expect(partialText2).toBe('KLMNO')
+
+      // 3. Range por sufixo: bytes=-5 (últimos 5 bytes)
+      const suffixRes = await app.request(`/api/v1/storage/default/file/${fileKey}`, {
+        headers: { Range: 'bytes=-5', Cookie: adminCookie },
+      })
+      expect(suffixRes.status).toBe(206)
+      expect(await suffixRes.text()).toBe('56789')
+
+      // 4. Range insatisfazível: start além do tamanho responde 416 com Content-Range
+      const invalidRes = await app.request(`/api/v1/storage/default/file/${fileKey}`, {
+        headers: { Range: 'bytes=999-', Cookie: adminCookie },
+      })
+      expect(invalidRes.status).toBe(416)
+      expect(invalidRes.headers.get('content-range')).toMatch(/^bytes \*\/\d+$/)
+
+      // 5. Range invertido (fim < início) também é 416
+      const invertedRes = await app.request(`/api/v1/storage/default/file/${fileKey}`, {
+        headers: { Range: 'bytes=5-2', Cookie: adminCookie },
+      })
+      expect(invertedRes.status).toBe(416)
     })
 
     it('Webhook Ping Test: Endpoint /api/v1/webhooks/:id/test executa validação e medição de latência', async () => {

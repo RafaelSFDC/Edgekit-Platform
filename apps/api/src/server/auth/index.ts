@@ -122,15 +122,24 @@ export async function getAuth() {
       enabled: true,
       autoSignIn: true,
     },
-    socialProviders:
-      bindings.GOOGLE_CLIENT_ID && bindings.GOOGLE_CLIENT_SECRET
+    socialProviders: {
+      ...(bindings.GOOGLE_CLIENT_ID && bindings.GOOGLE_CLIENT_SECRET
         ? {
             google: {
               clientId: bindings.GOOGLE_CLIENT_ID as string,
               clientSecret: bindings.GOOGLE_CLIENT_SECRET as string,
             },
           }
-        : {},
+        : {}),
+      ...(bindings.GITHUB_CLIENT_ID && bindings.GITHUB_CLIENT_SECRET
+        ? {
+            github: {
+              clientId: bindings.GITHUB_CLIENT_ID as string,
+              clientSecret: bindings.GITHUB_CLIENT_SECRET as string,
+            },
+          }
+        : {}),
+    },
     trustedOrigins: [
       'http://localhost:3000',
       'http://127.0.0.1:3000',

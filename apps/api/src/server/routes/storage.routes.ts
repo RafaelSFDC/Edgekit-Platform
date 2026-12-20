@@ -39,6 +39,56 @@ import { publicErrorMessage } from '../errors'
 
 export const storageRoutes = new Hono<AppEnv>()
 
+interface ByteRange {
+  offset: number
+  length?: number
+}
+
+/** Sinaliza que o corpo do upload excedeu o limite durante o streaming. */
+class UploadTooLargeError extends Error {}
+
+/**
+ * Interpreta um único Range `bytes=...` contra o tamanho conhecido do objeto.
+ * - Retorna undefined para formato inválido/múltiplos ranges (o servidor ignora e envia 200).
+ * - Retorna 'unsatisfiable' quando o range não pode ser atendido (responde 416).
+ */
+function parseByteRange(
+  header: string | undefined,
+  size: number | undefined,
+): ByteRange | 'unsatisfiable' | undefined {
+  if (!header) return undefined
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim())
+  if (!match) return undefined
+
+  const [, rawStart, rawEnd] = match
+  if (rawStart === '' && rawEnd === '') return 'unsatisfiable'
+  if (size !== undefined && size <= 0) return 'unsatisfiable'
+
+  // Sufixo: bytes=-N (últimos N bytes)
+  if (rawStart === '') {
+    const suffix = Number(rawEnd)
+    if (!Number.isSafeInteger(suffix) || suffix <= 0) return 'unsatisfiable'
+    if (size === undefined) return undefined
+    const length = Math.min(suffix, size)
+    return { offset: size - length, length }
+  }
+
+  const start = Number(rawStart)
+  if (!Number.isSafeInteger(start)) return 'unsatisfiable'
+  if (size !== undefined && start >= size) return 'unsatisfiable'
+
+  // Aberto: bytes=N-
+  if (rawEnd === '') {
+    return size === undefined ? { offset: start } : { offset: start, length: size - start }
+  }
+
+  const end = Number(rawEnd)
+  if (!Number.isSafeInteger(end) || end < start) return 'unsatisfiable'
+  const clampedEnd = size !== undefined ? Math.min(end, size - 1) : end
+  if (clampedEnd < start) return 'unsatisfiable'
+  return { offset: start, length: clampedEnd - start + 1 }
+}
+
 async function loadBucketConfig(
   bucketName: string,
 ): Promise<BucketConfig & { maxSizeBytes: number }> {
@@ -326,30 +376,33 @@ storageRoutes.post('/:bucket/upload', requireAuth(), async (c) => {
       return c.json({ success: false, error: { message: 'Corpo da requisição ausente.' } }, 400)
     }
 
-    const reader = bodyStream.getReader()
-    const chunks: Uint8Array[] = []
+    // O corpo é entregue ao parser por um stream que aborta ao exceder o limite:
+    // nada do payload inteiro precisa ser copiado para um buffer intermediário.
     let received = 0
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      received += value.byteLength
-      if (received > maxBodyBytes) {
-        await reader.cancel().catch(() => {})
+    const limitedStream = bodyStream.pipeThrough(
+      new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, controller) {
+          received += chunk.byteLength
+          if (received > maxBodyBytes) {
+            controller.error(new UploadTooLargeError())
+            return
+          }
+          controller.enqueue(chunk)
+        },
+      }),
+    )
+
+    let formData: FormData
+    try {
+      formData = await new Response(limitedStream, {
+        headers: { 'content-type': contentType },
+      }).formData()
+    } catch (err) {
+      if (err instanceof UploadTooLargeError) {
         return payloadTooLarge(c, config.maxSizeBytes)
       }
-      chunks.push(value)
+      throw err
     }
-
-    const buffered = new Uint8Array(received)
-    let offset = 0
-    for (const chunk of chunks) {
-      buffered.set(chunk, offset)
-      offset += chunk.byteLength
-    }
-
-    const formData = await new Response(buffered, {
-      headers: { 'content-type': contentType },
-    }).formData()
     const file = formData.get('file') as File | null
 
     if (!file || !(file instanceof File)) {
@@ -497,17 +550,24 @@ storageRoutes.get('/:bucket/file/*', async (c) => {
 
   // Suporte a HTTP Range requests (Streaming de vídeo e áudio)
   const rangeHeader = transformOptions ? undefined : c.req.header('range')
-  let rangeParam: { offset?: number; length?: number } | undefined
+  const parsedRange = parseByteRange(rangeHeader, objectMeta.size ?? undefined)
 
-  if (rangeHeader && rangeHeader.startsWith('bytes=')) {
-    const parts = rangeHeader.slice(6).split('-')
-    const start = parts[0] ? parseInt(parts[0], 10) : 0
-    const end = parts[1] ? parseInt(parts[1], 10) : undefined
-    rangeParam = {
-      offset: start,
-      length: end !== undefined ? end - start + 1 : undefined,
+  if (parsedRange === 'unsatisfiable') {
+    const rangeHeaders: Record<string, string> = { 'Accept-Ranges': 'bytes' }
+    if (typeof objectMeta.size === 'number') {
+      rangeHeaders['Content-Range'] = `bytes */${objectMeta.size}`
     }
+    return c.json(
+      {
+        success: false,
+        error: { code: 'RANGE_NOT_SATISFIABLE', message: 'O intervalo solicitado não pode ser atendido.' },
+      },
+      416,
+      rangeHeaders,
+    )
   }
+
+  const rangeParam: ByteRange | undefined = parsedRange
 
   const result = await getFile(bucket, key, rangeParam)
   if (!result) {

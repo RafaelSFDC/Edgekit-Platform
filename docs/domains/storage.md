@@ -84,6 +84,11 @@ Accept-Ranges: bytes
 
 Isso garante que um vídeo de 500MB não precise ser carregado integralmente na memória para o usuário assistir aos primeiros 5 segundos.
 
+### 4.2. Formas aceitas e erros
+* `bytes=início-fim`, `bytes=início-` (aberto) e `bytes=-N` (sufixo: últimos N bytes). O fim é limitado ao tamanho real do objeto.
+* Range malformado ou múltiplos ranges são ignorados (resposta 200 com o arquivo completo).
+* Range insatisfazível (início além do tamanho, fim menor que o início, sufixo zero) responde **HTTP 416 `RANGE_NOT_SATISFIABLE`** com `Content-Range: bytes */<tamanho>` e `Accept-Ranges: bytes`.
+
 ---
 
 ## 5. Endpoints da Storage API

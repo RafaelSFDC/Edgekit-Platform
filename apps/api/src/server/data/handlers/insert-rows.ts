@@ -9,7 +9,7 @@ import {
   resolveTableAccessWithEngine,
   sanitizeIdentifier,
 } from '../access'
-import { broadcastDatabaseEvent } from '../cdc'
+import { broadcastDatabaseEvents } from '../cdc'
 import { executeBatchQueries } from '../sql-exec'
 
 // Inserir registro(s) com Policy Engine, mutação atômica em lote e CDC Broadcast
@@ -80,9 +80,7 @@ export async function insertRowsHandler(c: Context<AppEnv>) {
     const rawBatch = await executeBatchQueries(db, queries)
     const results = rawBatch.map((resArr, idx) => (Array.isArray(resArr) ? resArr[0] : resArr) || preparedRecords[idx])
 
-    for (const item of results) {
-      await broadcastDatabaseEvent(c, table, 'INSERT', item)
-    }
+    await broadcastDatabaseEvents(c, table, 'INSERT', results)
 
     return c.json(
       {

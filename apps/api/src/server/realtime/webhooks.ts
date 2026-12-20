@@ -77,6 +77,16 @@ export function webhookMatchesEvent(
   })
 }
 
+/** Carrega uma vez os webhooks ativos (reutilizável em lotes de eventos). */
+export async function loadActiveWebhooks() {
+  const db = await getDb()
+  return db
+    .select()
+    .from(ekWebhooks)
+    .where(eq(ekWebhooks.enabled, true))
+    .all()
+}
+
 /**
  * Despacha eventos para os webhooks ativos correspondentes.
  * Entrega com egress seguro (SSRF-safe), retries (5xx/429/erro de rede) quando
@@ -85,15 +95,16 @@ export function webhookMatchesEvent(
 export async function dispatchWebhooks(
   event: string,
   data: any,
-  options?: { executionCtx?: { waitUntil: (p: Promise<any>) => void }; table?: string },
+  options?: {
+    executionCtx?: { waitUntil: (p: Promise<any>) => void }
+    table?: string
+    /** Lista já carregada (evita uma varredura por evento em lotes). */
+    activeWebhooks?: Awaited<ReturnType<typeof loadActiveWebhooks>>
+  },
 ): Promise<Array<{ webhookId: string; success: boolean; statusCode?: number; error?: string }>> {
   try {
     const db = await getDb()
-    const activeWebhooks = await db
-      .select()
-      .from(ekWebhooks)
-      .where(eq(ekWebhooks.enabled, true))
-      .all()
+    const activeWebhooks = options?.activeWebhooks ?? (await loadActiveWebhooks())
 
     if (activeWebhooks.length === 0) return []
 

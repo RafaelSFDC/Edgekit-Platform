@@ -44,8 +44,8 @@ authRoutes.get('/public-config', async (c) => {
       appVersion: bindings.APP_VERSION || '1.0.0',
       anonKey: bindings.EDGEKIT_ANON_KEY || null,
       oauthProviders: {
-        google: Boolean(bindings.GOOGLE_CLIENT_ID),
-        github: Boolean(bindings.GITHUB_CLIENT_ID),
+        google: Boolean(bindings.GOOGLE_CLIENT_ID && bindings.GOOGLE_CLIENT_SECRET),
+        github: Boolean(bindings.GITHUB_CLIENT_ID && bindings.GITHUB_CLIENT_SECRET),
       },
     },
   })

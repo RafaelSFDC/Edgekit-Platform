@@ -22,6 +22,8 @@ export interface WebSocketAttachment {
 
 const MESSAGE_RATE_WINDOW_MS = 60_000
 const MESSAGE_RATE_LIMIT = 240
+/** Buffer máximo por socket antes de considerá-lo consumidor lento (1 MiB). */
+const MAX_BUFFERED_BYTES = 1024 * 1024
 
 /**
  * Hub Realtime Durable Object multiplexado com WebSocket Hibernation API.
@@ -313,6 +315,15 @@ export class RealtimeDurableObject extends DurableObject {
       try {
         const session = (ws as any).deserializeAttachment() as WebSocketAttachment | null
         if (session && session.channels && session.channels.includes(channel)) {
+          // Backpressure: um consumidor lento não pode acumular buffer sem limite no DO.
+          if (((ws as any).bufferedAmount ?? 0) > MAX_BUFFERED_BYTES) {
+            try {
+              ws.close(1013, 'Slow consumer')
+            } catch {
+              // Conexão já encerrada
+            }
+            continue
+          }
           ws.send(payload)
           delivered++
         }

@@ -5,7 +5,7 @@ import type { AppDatabase } from '../db'
 import { SAFE_IDENTIFIER } from '../schemas'
 import { resolveTableAccessWithEngine } from './access'
 
-/** Colunas que nunca são devolvidas em relações expandidas para chamadores não-admin. */
+/** Colunas que nunca são devolvidas para chamadores não-admin em relações expandidas. */
 export const SENSITIVE_COLUMNS = new Set([
   'password',
   'key_hash',
@@ -18,6 +18,31 @@ export const SENSITIVE_COLUMNS = new Set([
   'token',
   'impersonated_by',
 ])
+
+/** Versão em minúsculas: SQLite preserva a caixa declarada da coluna. */
+const SENSITIVE_COLUMNS_LOWER = new Set(Array.from(SENSITIVE_COLUMNS, (name) => name.toLowerCase()))
+
+/** Chamador é admin da plataforma ou service_role (pode ver material sensível). */
+export function isPlatformAdmin(c?: Context<AppEnv>): boolean {
+  return Boolean(
+    c?.get('admin') ||
+      c?.get('apiKey')?.type === 'service_role' ||
+      c?.get('role') === 'service_role',
+  )
+}
+
+/** Remove colunas sensíveis das linhas para chamadores não privilegiados. */
+export function stripSensitiveColumns<T extends Record<string, any>>(rows: T[], privileged: boolean): T[] {
+  if (privileged) return rows
+  for (const row of rows) {
+    for (const key of Object.keys(row)) {
+      if (SENSITIVE_COLUMNS_LOWER.has(key.toLowerCase())) {
+        delete row[key]
+      }
+    }
+  }
+  return rows
+}
 
 /**
  * Expande relacionamentos de forma declarativa e parametrizada (PocketBase / Supabase style)
@@ -40,11 +65,7 @@ export async function expandRelations(
 
   if (requested.length === 0) return rows
 
-  const isPlatformAdmin = Boolean(
-    c?.get('admin') ||
-    c?.get('apiKey')?.type === 'service_role' ||
-    c?.get('role') === 'service_role',
-  )
+  const isAdminCaller = isPlatformAdmin(c)
 
   let fkList: Array<{ table: string; from: string; to: string }> = []
   try {
@@ -90,14 +111,14 @@ export async function expandRelations(
       lowerTarget === 'passkeys' ||
       lowerTarget === 'jwks'
     ) {
-      if (!isPlatformAdmin) {
+      if (!isAdminCaller) {
         continue // Bloqueio total contra vazamento de dados internos
       }
     }
 
     // 2. Para tabelas customizadas de negócio (não-sistema), valida políticas via Policy Engine
     let targetWhereCondition: SQL | undefined = undefined
-    if (c && !isPlatformAdmin && lowerTarget !== 'users') {
+    if (c && !isAdminCaller && lowerTarget !== 'users') {
       try {
         const targetAccess = await resolveTableAccessWithEngine(db, targetTable, c, 'select')
         if (!targetAccess.allowed) continue
@@ -113,7 +134,7 @@ export async function expandRelations(
     // A tabela users não passa pelo Policy Engine (é infraestrutura de auth), então
     // para não-admin só projetamos colunas públicas.
     const projection =
-      lowerTarget === 'users' && !isPlatformAdmin
+      lowerTarget === 'users' && !isAdminCaller
         ? sql`\`id\`, \`name\`, \`image\``
         : sql.raw('*')
 
@@ -128,15 +149,9 @@ export async function expandRelations(
       const relQuery = sql`SELECT ${projection} FROM ${sql.raw(`\`${targetTable}\``)} WHERE ${sql.join(whereConditions, sql.raw(' AND '))}`
       const relRows: any[] = await db.all(relQuery)
       const lookup = new Map<any, any>()
+      // Sanitização rigorosa de colunas restritas para chamadas não-admin
+      stripSensitiveColumns(relRows, isAdminCaller)
       for (const r of relRows) {
-        // Sanitização rigorosa de colunas restritas para chamadas não-admin
-        if (!isPlatformAdmin) {
-          for (const key of Object.keys(r)) {
-            if (SENSITIVE_COLUMNS.has(key)) {
-              delete r[key]
-            }
-          }
-        }
         lookup.set(String(r[targetCol]), r)
       }
 

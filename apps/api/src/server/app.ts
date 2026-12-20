@@ -1,6 +1,5 @@
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
-import { logger } from 'hono/logger'
 import { prettyJSON } from 'hono/pretty-json'
 import { secureHeaders } from 'hono/secure-headers'
 import type { AppEnv } from './types'
@@ -24,7 +23,13 @@ import { webhookRoutes } from './routes/webhook.routes'
 export const app = new Hono<AppEnv>()
 
 // 1. Middlewares Globais
-app.use('*', logger())
+// Log apenas de método/path/status/duração: a query string pode carregar segredos
+// (ex.: `sig` de URL assinada) e Workers Logs é amostrado em 100%.
+app.use('*', async (c, next) => {
+  const startedAt = Date.now()
+  await next()
+  console.log(`${c.req.method} ${new URL(c.req.url).pathname} ${c.res.status} ${Date.now() - startedAt}ms`)
+})
 app.use('*', secureHeaders())
 app.use('*', prettyJSON())
 app.use(
@@ -52,7 +57,6 @@ app.use('/api/*', async (c, next) => {
   }
   await next()
 })
-app.use('/api/*', d1SessionMiddleware())
 app.use('/api/*', serverTimingMiddleware())
 app.use('/api/*', authContextMiddleware())
 
@@ -67,6 +71,10 @@ app.use('/api/v1/storage/:bucket/upload', rateLimit({ name: 'storage-upload', li
 app.use('/api/v1/storage/:bucket/signed-url', rateLimit({ name: 'storage-signed-url', limit: 60, windowSeconds: 60 }))
 app.use('/api/v1/webhooks/:id/test', rateLimit({ name: 'webhook-test', limit: 30, windowSeconds: 60 }))
 app.use('/api/v1/mcp', rateLimit({ name: 'mcp', limit: 120, windowSeconds: 60 }))
+
+// A sessão D1 abre depois do rate limiter: o contador grava no primary e não pode
+// fixar a sessão de leitura (read replication) do request no primary.
+app.use('/api/*', d1SessionMiddleware())
 
 // Auditoria de mutações administrativas (após identidade)
 app.use('/api/v1/admin/*', auditMutations())

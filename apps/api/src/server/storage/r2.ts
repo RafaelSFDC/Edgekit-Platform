@@ -360,14 +360,14 @@ export async function getFile(
     const buffer = await readFile(fullPath)
 
     if (range && range.offset !== undefined) {
-      const start = range.offset
-      const end = range.length ? start + range.length : buffer.length
+      const start = Math.min(Math.max(range.offset, 0), buffer.length)
+      const end = range.length ? Math.min(start + range.length, buffer.length) : buffer.length
       const sliced = new Uint8Array(buffer.buffer, buffer.byteOffset + start, end - start)
       return {
         stream: sliced,
         mimeType: 'application/octet-stream',
         size: fileStat.size,
-        contentRange: `bytes ${start}-${end - 1}/${fileStat.size}`,
+        contentRange: `bytes ${start}-${Math.max(start, end - 1)}/${fileStat.size}`,
       }
     }
 
