@@ -1,10 +1,63 @@
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import type { AppEnv } from '../types'
-import { getBindings } from '../env'
+import { getBindings, type AppBindings } from '../env'
 import { requireAdmin, requireAuth } from '../auth/middleware'
-import { listLocalFunctions, getLocalFunction } from '../../../../../functions/index'
+import {
+  listLocalFunctions,
+  getLocalFunction,
+  type FunctionAccess,
+  type FunctionBinding,
+} from '../../../../../functions/index'
 
 export const functionsRoutes = new Hono<AppEnv>()
+
+/** Mesma hierarquia de identidade usada pelo restante da API. */
+function checkFunctionAccess(c: Context<AppEnv>, access: FunctionAccess): Response | null {
+  if (access === 'public') return null
+
+  const apiKey = c.get('apiKey')
+  const isAdmin = Boolean(c.get('admin')) || apiKey?.type === 'service_role'
+  const isAuthenticated = isAdmin || Boolean(c.get('user'))
+
+  if (!isAuthenticated) {
+    return c.json(
+      {
+        success: false,
+        error: { code: 'UNAUTHORIZED', message: 'Autenticação necessária para acessar este recurso.' },
+      },
+      401,
+    )
+  }
+
+  if (access === 'admin' && !isAdmin) {
+    return c.json(
+      {
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'Função restrita a administradores da plataforma ou service_role_key.' },
+      },
+      403,
+    )
+  }
+
+  return null
+}
+
+const FUNCTION_ENV_PASSTHROUGH = ['ENVIRONMENT', 'APP_NAME', 'APP_VERSION', 'APP_URL'] as const
+
+/**
+ * Entrega ao handler apenas o que ele declarou: valores públicos e os bindings
+ * privilegiados listados em meta.bindings. Segredos nunca são repassados.
+ */
+export function buildFunctionEnv(bindings: AppBindings, allowed: FunctionBinding[] = []): Record<string, unknown> {
+  const env: Record<string, unknown> = {}
+  for (const key of FUNCTION_ENV_PASSTHROUGH) {
+    if (bindings[key] !== undefined) env[key] = bindings[key]
+  }
+  if (allowed.includes('db')) env.DB = bindings.DB
+  if (allowed.includes('storage')) env.STORAGE_BUCKET = bindings.STORAGE_BUCKET
+  if (allowed.includes('realtime')) env.REALTIME = bindings.REALTIME
+  return env
+}
 
 // 1. Lista de funções locais registradas na instância (Seção 11.1 e 15.7)
 functionsRoutes.get('/', requireAuth(), async (c) => {
@@ -72,12 +125,17 @@ functionsRoutes.all('/dynamic/:scriptName/*', requireAdmin(), async (c) => {
     const subResponse = await worker.fetch(c.req.raw)
     return subResponse
   } catch (err: any) {
+    console.error(`[Edge Functions] Falha no Dynamic Worker "${scriptName}":`, err)
+    const bindings = await getBindings()
+    const exposeDetails = bindings.ENVIRONMENT !== 'production'
     return c.json(
       {
         success: false,
         error: {
           code: 'DYNAMIC_WORKER_EXECUTION_ERROR',
-          message: `Falha ao executar a Edge Function "${scriptName}": ${err.message}`,
+          message: exposeDetails
+            ? `Falha ao executar a Edge Function "${scriptName}": ${err.message}`
+            : `Falha ao executar a Edge Function "${scriptName}".`,
         },
       },
       500,
@@ -86,9 +144,13 @@ functionsRoutes.all('/dynamic/:scriptName/*', requireAdmin(), async (c) => {
 })
 
 // 4. Execução de Função Local padrão (Seção 11.1)
-async function executeLocalFunction(c: any) {
-  const functionName = c.req.param('functionName')
+async function executeLocalFunction(c: Context<AppEnv>) {
+  const functionName = c.req.param('functionName') ?? ''
   const localFn = getLocalFunction(functionName)
+
+  // A checagem de acesso vem antes do 404 para não revelar a lista de funções a anônimos.
+  const denied = checkFunctionAccess(c, localFn?.meta.access ?? 'authenticated')
+  if (denied) return denied
 
   if (!localFn) {
     return c.json(
@@ -104,8 +166,26 @@ async function executeLocalFunction(c: any) {
     )
   }
 
+  const allowedMethods = (localFn.meta.methods ?? []).map((method) => method.toUpperCase())
+  const effectiveMethod = c.req.method === 'HEAD' ? 'GET' : c.req.method
+  if (allowedMethods.length > 0 && !allowedMethods.includes(effectiveMethod)) {
+    const allow = allowedMethods.includes('GET') ? [...allowedMethods, 'HEAD'] : allowedMethods
+    c.header('Allow', allow.join(', '))
+    return c.json(
+      {
+        success: false,
+        error: {
+          code: 'METHOD_NOT_ALLOWED',
+          message: `Método ${c.req.method} não permitido para a função "${functionName}".`,
+        },
+      },
+      405,
+    )
+  }
+
+  const bindings = await getBindings()
+
   try {
-    const bindings = await getBindings()
     const reqUrl = c.req.url
       ? c.req.url.startsWith('http')
         ? c.req.url
@@ -137,15 +217,20 @@ async function executeLocalFunction(c: any) {
       }
     }
 
-    const response = await localFn.handler.fetch(request, bindings, executionCtx)
+    const functionEnv = buildFunctionEnv(bindings, localFn.meta.bindings)
+    const response = await localFn.handler.fetch(request, functionEnv, executionCtx)
     return response
   } catch (err: any) {
+    console.error(`[Edge Functions] Erro na função local "${functionName}":`, err)
+    const exposeDetails = bindings.ENVIRONMENT !== 'production'
     return c.json(
       {
         success: false,
         error: {
           code: 'FUNCTION_EXECUTION_ERROR',
-          message: `Erro ao executar a função "${functionName}": ${err.message}`,
+          message: exposeDetails
+            ? `Erro ao executar a função "${functionName}": ${err.message}`
+            : `Erro ao executar a função "${functionName}".`,
         },
       },
       500,
@@ -153,5 +238,5 @@ async function executeLocalFunction(c: any) {
   }
 }
 
-functionsRoutes.all('/:functionName', requireAuth(), executeLocalFunction)
-functionsRoutes.all('/:functionName/*', requireAuth(), executeLocalFunction)
+functionsRoutes.all('/:functionName', executeLocalFunction)
+functionsRoutes.all('/:functionName/*', executeLocalFunction)

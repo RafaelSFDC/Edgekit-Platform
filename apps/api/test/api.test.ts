@@ -21,10 +21,12 @@ import {
   ekAuditLogs,
 } from '../src/server/db/schema'
 import { createEdgekitClient } from '../../../packages/client/src/index'
+import { localFunctionsRegistry } from '../../../functions/index'
 import { ADMIN_COOKIE_NAME } from '../src/server/auth/admin-auth'
 import { evaluateTablePolicy } from '../src/server/policies/engine'
 import { computeWebhookSignature, verifyWebhookSignature } from '../src/server/realtime/webhooks'
 import { getBindings } from '../src/server/env'
+import { buildFunctionEnv } from '../src/server/routes/functions.routes'
 import type { AppVariables } from '../src/server/types'
 
 describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1)', () => {
@@ -2912,6 +2914,11 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
         headers: { apikey: anonKey },
       })
       expect(invokeRes.status).toBe(401)
+
+      const unknownRes = await app.request('/api/v1/functions/nao_existe', {
+        headers: { apikey: anonKey },
+      })
+      expect(unknownRes.status).toBe(401)
     })
 
     it('Edge Functions Locais: Invocação GET e POST de /api/v1/functions/hello', async () => {
@@ -2956,6 +2963,147 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       const json: any = await res.json()
       expect(json.success).toBe(false)
       expect(json.error.code).toBe('FUNCTION_NOT_FOUND')
+
+      const protoRes = await app.request('/api/v1/functions/constructor', {
+        headers: { Cookie: adminCookie },
+      })
+      expect(protoRes.status).toBe(404)
+    })
+
+    it('Edge Functions Locais: método não declarado no meta retorna 405', async () => {
+      const res = await app.request('/api/v1/functions/hello', {
+        method: 'PUT',
+        headers: { Cookie: adminCookie },
+      })
+      expect(res.status).toBe(405)
+      expect(res.headers.get('allow')).toContain('GET')
+      expect(res.headers.get('allow')).toContain('HEAD')
+
+      const headRes = await app.request('/api/v1/functions/hello', {
+        method: 'HEAD',
+        headers: { Cookie: adminCookie },
+      })
+      expect(headRes.status).toBe(200)
+    })
+
+    it('Edge Functions Locais: handler recebe apenas os bindings declarados (sem segredos)', async () => {
+      localFunctionsRegistry['env-probe'] = {
+        meta: {
+          name: 'env-probe',
+          description: 'probe',
+          methods: ['GET'],
+          endpoint: '/api/v1/functions/env-probe',
+        },
+        handler: {
+          fetch: async (_req: Request, env: any) =>
+            Response.json({
+              keys: Object.keys(env).sort(),
+              hasDb: Boolean(env.DB),
+              hasSecret: Boolean(env.BETTER_AUTH_SECRET),
+            }),
+        },
+      }
+      localFunctionsRegistry['db-probe'] = {
+        meta: {
+          name: 'db-probe',
+          description: 'probe',
+          methods: ['GET'],
+          endpoint: '/api/v1/functions/db-probe',
+          bindings: ['db'],
+        },
+        handler: {
+          fetch: async (_req: Request, env: any) => Response.json({ hasDb: Boolean(env.DB) }),
+        },
+      }
+
+      try {
+        const envRes = await app.request('/api/v1/functions/env-probe', { headers: { Cookie: adminCookie } })
+        expect(envRes.status).toBe(200)
+        const envJson: any = await envRes.json()
+        expect(envJson.hasDb).toBe(false)
+        expect(envJson.hasSecret).toBe(false)
+        expect(envJson.keys).not.toContain('BETTER_AUTH_SECRET')
+        expect(envJson.keys).not.toContain('EDGEKIT_SERVICE_ROLE_KEY')
+        expect(envJson.keys).not.toContain('SETUP_TOKEN')
+
+        // O binding só é repassado quando declarado (o D1 local não existe nos bindings de teste)
+        const fakeDb = {} as any
+        expect(buildFunctionEnv({ DB: fakeDb, BETTER_AUTH_SECRET: 's' } as any, []).DB).toBeUndefined()
+         expect(buildFunctionEnv({ DB: fakeDb, BETTER_AUTH_SECRET: 's' } as any, ['db']).DB).toBe(fakeDb)
+         expect(buildFunctionEnv({ DB: fakeDb, BETTER_AUTH_SECRET: 's' } as any, ['db']).BETTER_AUTH_SECRET).toBeUndefined()
+      } finally {
+        delete localFunctionsRegistry['env-probe']
+        delete localFunctionsRegistry['db-probe']
+      }
+    })
+
+    it('Edge Functions Locais: meta.access controla quem pode invocar', async () => {
+      const db = await getDb()
+      const email = 'fnuser@appdomain.com'
+      try {
+        const existing = await db.select().from(users).where(eq(users.email, email)).get()
+        if (existing) {
+          await db.delete(accounts).where(eq(accounts.userId, existing.id))
+          await db.delete(users).where(eq(users.id, existing.id))
+        }
+      } catch {}
+
+      try {
+        localFunctionsRegistry['admin-only-probe'] = {
+          meta: {
+            name: 'admin-only-probe',
+            description: 'probe',
+            methods: ['GET'],
+            endpoint: '/api/v1/functions/admin-only-probe',
+            access: 'admin',
+          },
+          handler: { fetch: async () => Response.json({ ok: true }) },
+        }
+        localFunctionsRegistry['public-probe'] = {
+          meta: {
+            name: 'public-probe',
+            description: 'probe',
+            methods: ['GET'],
+            endpoint: '/api/v1/functions/public-probe',
+            access: 'public',
+          },
+          handler: { fetch: async () => Response.json({ ok: true }) },
+        }
+
+        const signUp = await app.request('/api/v1/auth/sign-up/email', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: 'Fn User', email, password: 'senha-app-user-789' }),
+        })
+        const userCookie = signUp.headers.get('set-cookie')?.split(';')[0] || ''
+        expect(userCookie).not.toBe('')
+
+        const anonRes = await app.request('/api/v1/functions/admin-only-probe', {
+          headers: { apikey: anonKey },
+        })
+        expect(anonRes.status).toBe(401)
+
+        const userRes = await app.request('/api/v1/functions/admin-only-probe', {
+          headers: { Cookie: userCookie },
+        })
+        expect(userRes.status).toBe(403)
+
+        const adminRes = await app.request('/api/v1/functions/admin-only-probe', {
+          headers: { Cookie: adminCookie },
+        })
+        expect(adminRes.status).toBe(200)
+
+        const publicRes = await app.request('/api/v1/functions/public-probe')
+        expect(publicRes.status).toBe(200)
+      } finally {
+        delete localFunctionsRegistry['admin-only-probe']
+        delete localFunctionsRegistry['public-probe']
+        const created = await db.select().from(users).where(eq(users.email, email)).get()
+        if (created) {
+          await db.delete(accounts).where(eq(accounts.userId, created.id))
+          await db.delete(users).where(eq(users.id, created.id))
+        }
+      }
     })
 
     it('Tipagem Automática: GET /api/v1/admin/schema/types gera definições TypeScript', async () => {
