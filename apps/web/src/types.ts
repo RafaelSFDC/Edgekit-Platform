@@ -62,10 +62,10 @@ export interface PlatformKeys {
 export interface TablePolicy {
   tableName: string;
   rlsEnabled?: boolean;
-  selectRule?: 'public' | 'authenticated' | 'owner' | 'org_member' | 'admin' | 'disabled' | 'custom_sql';
-  insertRule?: 'public' | 'authenticated' | 'owner' | 'org_member' | 'admin' | 'disabled' | 'custom_sql';
-  updateRule?: 'public' | 'authenticated' | 'owner' | 'org_member' | 'admin' | 'disabled' | 'custom_sql';
-  deleteRule?: 'public' | 'authenticated' | 'owner' | 'org_member' | 'admin' | 'disabled' | 'custom_sql';
+  selectRule?: 'public' | 'authenticated' | 'owner' | 'org_member' | 'service_only' | 'disabled' | 'custom_sql';
+  insertRule?: 'public' | 'authenticated' | 'owner' | 'org_member' | 'service_only' | 'disabled' | 'custom_sql';
+  updateRule?: 'public' | 'authenticated' | 'owner' | 'org_member' | 'service_only' | 'disabled' | 'custom_sql';
+  deleteRule?: 'public' | 'authenticated' | 'owner' | 'org_member' | 'service_only' | 'disabled' | 'custom_sql';
   ownerColumn?: string;
   readLevel?: string;
   writeLevel?: string;
@@ -96,3 +96,4 @@ export interface WebhookInfo {
   createdAt: string;
   updatedAt: string;
 }
+

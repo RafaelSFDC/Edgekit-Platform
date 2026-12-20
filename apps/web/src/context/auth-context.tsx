@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import {
-  STORAGE_KEY_ADMIN,
+  LEGACY_STORAGE_KEY_ADMIN,
   fetchAuthMe,
   loginAuth,
   loginAdminCredentials,
@@ -45,7 +45,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setIsSetupComplete(true);
       }
 
-      // 2. Verifica se já existe sessão válida (via cookie HttpOnly ou apikey)
+      // 2. Verifica se já existe sessão válida (cookie HttpOnly)
       const res = await fetchAuthMe();
       if (res.authenticated) {
         setIsAuthenticated(true);
@@ -53,30 +53,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setAdmin(res.data.admin);
         }
       } else {
-        // Fallback: se há chave no localStorage, tenta auto-login
-        const savedKey =
-          typeof localStorage !== 'undefined'
-            ? localStorage.getItem(STORAGE_KEY_ADMIN)
-            : null;
-
-        if (savedKey) {
-          try {
-            const loginRes = await loginAuth(savedKey);
-            if (loginRes.authenticated) {
-              setApiKey(savedKey);
-              setIsAuthenticated(true);
-            } else {
-              setIsAuthenticated(false);
-              setAdmin(null);
-            }
-          } catch {
-            setIsAuthenticated(false);
-            setAdmin(null);
-          }
-        } else {
-          setIsAuthenticated(false);
-          setAdmin(null);
-        }
+        setIsAuthenticated(false);
+        setAdmin(null);
       }
     } catch {
       setIsAuthenticated(false);
@@ -87,6 +65,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   useEffect(() => {
+    // Purga a chave legada que ficava exposta em localStorage
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(LEGACY_STORAGE_KEY_ADMIN);
+    }
     checkAuth();
   }, [checkAuth]);
 

@@ -117,6 +117,7 @@ export const PolicyRuleTypeSchema = z.enum([
   'authenticated',
   'owner',
   'org_member',
+  'service_only',
   'custom_sql',
 ])
 

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { broadcastRealtime, STORAGE_KEY_ADMIN } from '../../services/api';
+import { broadcastRealtime } from '../../services/api';
 import type { RealtimeMessage } from '../../types';
 
 export function getWebSocketBaseUrl(): string {
@@ -52,10 +52,9 @@ export function useRealtimeStream(channel = 'global') {
 
     setStatus('connecting');
     const wsBase = getWebSocketBaseUrl();
-    const apiKey = (typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEY_ADMIN) : null) || '';
-    const wsUrl = `${wsBase}/api/v1/realtime/${encodeURIComponent(
-      channel
-    )}/ws?apikey=${encodeURIComponent(apiKey)}&userName=AdminConsole`;
+    // Autenticação do WebSocket via cookie HttpOnly (o navegador envia no handshake).
+    // Nenhuma chave secreta vai na URL.
+    const wsUrl = `${wsBase}/api/v1/realtime/${encodeURIComponent(channel)}/ws?userName=AdminConsole`;
 
     try {
       const ws = new WebSocket(wsUrl);

@@ -24,20 +24,15 @@ export const API_BASE =
     ? (import.meta.env.VITE_API_BASE_URL as string | undefined)
     : '') || '';
 
-export const STORAGE_KEY_ADMIN = 'edgekit_platform_admin_key';
+/** Chave legada (API key em localStorage). Mantida apenas para limpeza no boot. */
+export const LEGACY_STORAGE_KEY_ADMIN = 'edgekit_platform_admin_key';
 
 export function getHeaders(customHeaders?: Record<string, string>): Record<string, string> {
-  const headers: Record<string, string> = {
+  // A sessão administrativa vive em cookie HttpOnly; nenhuma chave é lida do navegador.
+  return {
     'Content-Type': 'application/json',
     ...customHeaders,
   };
-
-  const key = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEY_ADMIN) : null;
-  if (key) {
-    headers['apikey'] = key;
-    headers['Authorization'] = `Bearer ${key}`;
-  }
-  return headers;
 }
 
 export interface ApiRequestOptions {
@@ -145,10 +140,7 @@ export async function loginAuth(passkey: string): Promise<{ authenticated: boole
     );
   }
 
-  if (typeof localStorage !== 'undefined') {
-    localStorage.setItem(STORAGE_KEY_ADMIN, clean);
-  }
-
+  // A chave não é persistida no navegador: o backend emite cookie HttpOnly.
   return { authenticated: true, role: json.role };
 }
 
@@ -159,10 +151,6 @@ export async function logoutAuth(): Promise<{ authenticated: boolean }> {
       skipErrorCheck: true,
     });
   } catch {}
-
-  if (typeof localStorage !== 'undefined') {
-    localStorage.removeItem(STORAGE_KEY_ADMIN);
-  }
 
   return { authenticated: false };
 }
@@ -431,9 +419,12 @@ export async function fetchFiles(bucket = 'default'): Promise<StorageFile[]> {
   return json.data?.objects || json.data || [];
 }
 
-export async function uploadFile(bucket: string, file: File): Promise<any> {
+export async function uploadFile(bucket: string, file: File, folderPath = ''): Promise<any> {
   const formData = new FormData();
   formData.append('file', file);
+  if (folderPath) {
+    formData.append('path', folderPath);
+  }
 
   const { data } = await apiRequest(
     `/api/v1/storage/${encodeURIComponent(bucket)}/upload`,

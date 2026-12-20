@@ -6,7 +6,7 @@ import { StorageDemo } from './components/StorageDemo'
 import { RealtimeDemo } from './components/RealtimeDemo'
 import { ChaosStressLab } from './components/ChaosStressLab'
 import { ConsumerAuditSuite } from './components/ConsumerAuditSuite'
-import { ensureDemoSeed } from './lib/seed'
+
 import { DEFAULT_ANON_KEY, updateClientCredentials } from './lib/edgekit'
 import {
   Layers,
@@ -21,8 +21,8 @@ import {
   Radio,
   Flame,
   CheckCircle2,
-  RefreshCw,
-  Sparkles,
+
+
   UserCheck,
 } from 'lucide-react'
 
@@ -33,8 +33,6 @@ function AppContent() {
   const [activeTab, setActiveTab] = useState<TabType>('board')
   const [anonKey, setAnonKey] = useState(DEFAULT_ANON_KEY)
   const [showKeyConfig, setShowKeyConfig] = useState(false)
-  const [isSeeding, setIsSeeding] = useState(false)
-  const [seedNotice, setSeedNotice] = useState<string | null>(null)
 
   useEffect(() => {
     // Tenta carregar anonKey da configuração pública da API se não estiver customizada
@@ -53,27 +51,6 @@ function AppContent() {
       })
       .catch(() => {})
   }, [])
-
-  const handleRunSeed = async (reset = false) => {
-    setIsSeeding(true)
-    try {
-      const res = await ensureDemoSeed({ reset })
-      if (res.success) {
-        setSeedNotice(reset ? 'Banco resetado e dados de exemplo recriados!' : 'Dados de exemplo garantidos!')
-        setTimeout(() => setSeedNotice(null), 4000)
-        // Recarrega persona atual
-        await switchPersona(activePersona.id)
-      } else {
-        setSeedNotice(`Falha no seed: ${res.message}`)
-        setTimeout(() => setSeedNotice(null), 5000)
-      }
-    } catch (err: any) {
-      setSeedNotice(`Erro: ${err.message}`)
-      setTimeout(() => setSeedNotice(null), 5000)
-    } finally {
-      setIsSeeding(false)
-    }
-  }
 
   function handleSaveKey(e: React.FormEvent) {
     e.preventDefault()
@@ -151,17 +128,6 @@ function AppContent() {
               </button>
             </div>
 
-            {/* Botão de Seed / Reset */}
-            <button
-              onClick={() => handleRunSeed(false)}
-              disabled={isSeeding}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 text-xs transition"
-              title="Garante tabelas, relacionamentos e dados no banco SQLite/D1"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 text-orange-400 ${isSeeding ? 'animate-spin' : ''}`} />
-              <span className="hidden md:inline">{isSeeding ? 'Provisionando...' : 'Seed Demo'}</span>
-            </button>
-
             {/* Links Externos */}
             <a
               href="http://localhost:5173"
@@ -177,14 +143,6 @@ function AppContent() {
           </div>
         </div>
       </header>
-
-      {/* Banner de Feedback do Seed */}
-      {seedNotice && (
-        <div className="bg-orange-500/10 border-b border-orange-500/20 px-4 py-2 text-center text-xs text-orange-300 flex items-center justify-center gap-2">
-          <Sparkles className="w-3.5 h-3.5 text-orange-400" />
-          <span>{seedNotice}</span>
-        </div>
-      )}
 
       {/* Sub-header com Abas de Navegação */}
       <nav className="border-b border-zinc-800 bg-zinc-950/60 sticky top-[65px] z-40 backdrop-blur-md">
@@ -284,14 +242,6 @@ function AppContent() {
 
           <div className="flex items-center gap-4 text-[11px]">
             <span>Persona Ativa: <strong className="text-zinc-300">{activePersona.name} ({activePersona.title})</strong></span>
-            <span>•</span>
-            <button
-              onClick={() => handleRunSeed(true)}
-              className="text-rose-400 hover:underline"
-              title="Limpa tabelas de tarefas e recria dados do zero"
-            >
-              Resetar Banco Completo
-            </button>
           </div>
         </div>
       </footer>

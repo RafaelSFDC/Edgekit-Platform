@@ -29,7 +29,7 @@ type PolicyRule =
   | 'authenticated'
   | 'owner'
   | 'org_member'
-  | 'admin'
+  | 'service_only'
   | 'disabled'
   | 'custom_sql';
 
@@ -110,10 +110,10 @@ export const TablePolicyTab: React.FC<TablePolicyTabProps> = ({
       toast.success('Preset aplicado: Compartilhado com Membros da Organização');
     } else if (preset === 'admin_only') {
       setRlsEnabled(true);
-      setSelectRule('admin');
-      setInsertRule('admin');
-      setUpdateRule('admin');
-      setDeleteRule('admin');
+      setSelectRule('service_only');
+      setInsertRule('service_only');
+      setUpdateRule('service_only');
+      setDeleteRule('service_only');
       toast.success('Preset aplicado: Restrito a Administradores da Plataforma');
     } else if (preset === 'fully_public') {
       setRlsEnabled(false);
@@ -325,7 +325,7 @@ export const TablePolicyTab: React.FC<TablePolicyTabProps> = ({
               <option value="authenticated">Autenticado (Qualquer usuário logado)</option>
               <option value="owner">Dono (Apenas o autor do registro)</option>
               <option value="org_member">Membro da Organização (Better Auth Org)</option>
-              <option value="admin">Administrador (Service Role / Admin)</option>
+              <option value="service_only">Administrador (Service Role / Admin)</option>
               <option value="custom_sql">Regra Declarativa Personalizada (Custom)</option>
               <option value="disabled">Desabilitado (Ninguém pode ler via API)</option>
             </select>
@@ -346,7 +346,7 @@ export const TablePolicyTab: React.FC<TablePolicyTabProps> = ({
               <option value="public">Público (Qualquer visitante)</option>
               <option value="authenticated">Autenticado (Qualquer usuário logado)</option>
               <option value="org_member">Membro da Organização (Better Auth Org)</option>
-              <option value="admin">Administrador (Service Role / Admin)</option>
+              <option value="service_only">Administrador (Service Role / Admin)</option>
               <option value="custom_sql">Regra Declarativa Personalizada (Custom)</option>
               <option value="disabled">Desabilitado (Criação bloqueada via API)</option>
             </select>
@@ -368,7 +368,7 @@ export const TablePolicyTab: React.FC<TablePolicyTabProps> = ({
               <option value="authenticated">Autenticado (Qualquer usuário logado)</option>
               <option value="owner">Dono (Apenas o autor do registro)</option>
               <option value="org_member">Membro da Organização (Better Auth Org)</option>
-              <option value="admin">Administrador (Service Role / Admin)</option>
+              <option value="service_only">Administrador (Service Role / Admin)</option>
               <option value="custom_sql">Regra Declarativa Personalizada (Custom)</option>
               <option value="disabled">Desabilitado (Atualização bloqueada)</option>
             </select>
@@ -390,7 +390,7 @@ export const TablePolicyTab: React.FC<TablePolicyTabProps> = ({
               <option value="authenticated">Autenticado (Qualquer usuário logado)</option>
               <option value="owner">Dono (Apenas o autor do registro)</option>
               <option value="org_member">Membro da Organização (Better Auth Org)</option>
-              <option value="admin">Administrador (Service Role / Admin)</option>
+              <option value="service_only">Administrador (Service Role / Admin)</option>
               <option value="custom_sql">Regra Declarativa Personalizada (Custom)</option>
               <option value="disabled">Desabilitado (Remoção bloqueada)</option>
             </select>
@@ -548,3 +548,4 @@ export const TablePolicyTab: React.FC<TablePolicyTabProps> = ({
     </div>
   );
 };
+
