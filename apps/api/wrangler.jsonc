@@ -40,6 +40,8 @@
       // Substitua pelo ID real retornado por `wrangler d1 create` (pnpm setup:cf).
       // O deploy é bloqueado enquanto este placeholder existir.
       "database_id": "local-edgekit-platform-d1-id",
+      // Migrações de produção via `wrangler d1 migrations apply` (ledger d1_migrations).
+      // O bootstrap do Worker compartilha esse ledger quando AUTO_MIGRATE=true.
       "migrations_dir": "../../drizzle"
     }
   ],

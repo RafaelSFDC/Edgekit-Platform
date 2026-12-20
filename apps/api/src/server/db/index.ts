@@ -39,15 +39,71 @@ export type DatabaseRuntime =
 const MIGRATION_LOCK_TTL_MS = 60_000
 
 /**
+ * Une as tags já aplicadas pelos dois ledgers possíveis: `_ek_migrations`
+ * (bootstrap do Worker) e `d1_migrations` (wrangler d1 migrations apply).
+ * Sem isso, alternar entre os dois pipelines reaplicaria migrações já executadas.
+ */
+export function mergeAppliedTags(
+  ekTags: Iterable<string>,
+  wranglerTags: Iterable<string>,
+): Set<string> {
+  const applied = new Set<string>()
+  for (const tag of ekTags) applied.add(String(tag))
+  for (const tag of wranglerTags) applied.add(String(tag))
+  return applied
+}
+
+async function hasWranglerMigrationsTable(d1: D1Database): Promise<boolean> {
+  try {
+    const table = await d1
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'd1_migrations'")
+      .first<{ name: string }>()
+    if (!table) return false
+    // Só usamos o ledger do wrangler se o formato esperado existir.
+    const columns = await d1.prepare('PRAGMA table_info(d1_migrations)').all<{ name: string }>()
+    return (columns.results ?? []).some((column) => column.name === 'name')
+  } catch {
+    return false
+  }
+}
+
+async function syncAppliedTags(d1: D1Database, hasWranglerTable: boolean): Promise<Set<string>> {
+  const ekRows = await d1.prepare('SELECT tag FROM _ek_migrations').all<{ tag: string }>()
+  const ekTags = (ekRows.results ?? []).map((row) => String(row.tag))
+
+  let wranglerNames: string[] = []
+  if (hasWranglerTable) {
+    const wrRows = await d1.prepare('SELECT name FROM d1_migrations').all<{ name: string }>()
+    wranglerNames = (wrRows.results ?? []).map((row) => String(row.name))
+
+    // O wrangler grava o nome do arquivo com extensão (.sql). Tags aplicadas apenas
+    // pelo bootstrap são espelhadas no ledger dele para não serem reaplicadas depois.
+    const known = new Set(wranglerNames)
+    for (const tag of ekTags) {
+      const wranglerName = `${tag}.sql`
+      if (!known.has(wranglerName)) {
+        await d1.prepare('INSERT OR IGNORE INTO d1_migrations (name) VALUES (?)').bind(wranglerName).run()
+        known.add(wranglerName)
+      }
+    }
+  }
+
+  return mergeAppliedTags(
+    ekTags,
+    wranglerNames.map((name) => name.replace(/\.sql$/i, '')),
+  )
+}
+
+/**
  * Aplica migrações pendentes no D1 de forma atômica e com lock entre instâncias.
  * Cada migração roda em um único batch (transação) junto com a marcação da tag:
  * ou aplica tudo, ou nada. Falhas propagam em vez de serem engolidas.
  */
-async function applyD1Migrations(d1: D1Database): Promise<void> {
+export async function applyD1Migrations(d1: D1Database): Promise<void> {
   await d1.prepare('CREATE TABLE IF NOT EXISTS _ek_migrations (tag text PRIMARY KEY)').run()
 
-  const appliedRows = await d1.prepare('SELECT tag FROM _ek_migrations').all<{ tag: string }>()
-  const applied = new Set((appliedRows.results ?? []).map((row) => String(row.tag)))
+  const hasWranglerTable = await hasWranglerMigrationsTable(d1)
+  const applied = await syncAppliedTags(d1, hasWranglerTable)
   const pending = bundledMigrations.filter((migration) => migration.sql && !applied.has(migration.tag))
 
   if (pending.length === 0) {
@@ -78,8 +134,7 @@ async function applyD1Migrations(d1: D1Database): Promise<void> {
     // até o schema ficar consistente, senão falha alto (em vez de servir schema incompleto).
     for (let attempt = 0; attempt < 10; attempt++) {
       await new Promise((resolve) => setTimeout(resolve, 300))
-      const rows = await d1.prepare('SELECT tag FROM _ek_migrations').all<{ tag: string }>()
-      const appliedNow = new Set((rows.results ?? []).map((row) => String(row.tag)))
+      const appliedNow = await syncAppliedTags(d1, hasWranglerTable)
       if (pending.every((migration) => appliedNow.has(migration.tag))) {
         return
       }
@@ -92,8 +147,7 @@ async function applyD1Migrations(d1: D1Database): Promise<void> {
   try {
     // Re-checa após adquirir o lock: outra instância pode ter aplicado migrações
     // enquanto esta esperava.
-    const freshRows = await d1.prepare('SELECT tag FROM _ek_migrations').all<{ tag: string }>()
-    const freshApplied = new Set((freshRows.results ?? []).map((row) => String(row.tag)))
+    const freshApplied = await syncAppliedTags(d1, hasWranglerTable)
 
     for (const migration of pending) {
       if (freshApplied.has(migration.tag)) {
@@ -117,9 +171,17 @@ async function applyD1Migrations(d1: D1Database): Promise<void> {
 
       console.info(`[D1 Bootstrap] Executando migração: ${migration.tag}`)
 
+      // A tag é gravada nos dois ledgers para que o wrangler não reaplique depois.
+      const trackerStatements = [
+        d1.prepare('INSERT INTO _ek_migrations (tag) VALUES (?)').bind(migration.tag),
+      ]
+      if (hasWranglerTable) {
+        trackerStatements.push(d1.prepare('INSERT INTO d1_migrations (name) VALUES (?)').bind(`${migration.tag}.sql`))
+      }
+
       await d1.batch([
         ...statements.map((statement) => d1.prepare(statement)),
-        d1.prepare('INSERT INTO _ek_migrations (tag) VALUES (?)').bind(migration.tag),
+        ...trackerStatements,
       ])
 
       console.info(`[D1 Bootstrap] Migração aplicada com sucesso: ${migration.tag}`)
