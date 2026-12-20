@@ -275,6 +275,13 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
     expect(typeof json.data.totalTables).toBe('number')
   })
 
+  it('API key na query string não autentica (evita vazamento em logs)', async () => {
+    const res = await app.request(
+      `/api/v1/admin/stats?apikey=${encodeURIComponent(serviceRoleKey)}`,
+    )
+    expect(res.status).toBe(403)
+  })
+
   it('Chave inválida ou forjada é recusada em rotas protegidas (HTTP 403)', async () => {
     const res = await app.request('/api/v1/admin/stats', {
       headers: {
@@ -1601,6 +1608,19 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
         headers: { Upgrade: 'websocket', apikey: anonKey },
       })
       expect(anonOnly.status).toBe(401)
+
+      const anonInQuery = await app.request(`/api/v1/realtime/ws?apikey=${encodeURIComponent(anonKey)}`, {
+        headers: { Upgrade: 'websocket' },
+      })
+      expect(anonInQuery.status).toBe(401)
+
+      // A chave na query não vira identidade: service_role só vale por header.
+      const queryKey = await app.request(
+        `/api/v1/auth/me?apikey=${encodeURIComponent(serviceRoleKey)}`,
+      )
+      const queryJson: any = await queryKey.json()
+      expect(queryJson.data.role).toBe('anon')
+      expect(queryJson.data.apiKey).toBeNull()
 
       const badOrigin = await app.request('/api/v1/realtime/ws', {
         headers: { Upgrade: 'websocket', Origin: 'https://evil.example', Cookie: adminCookie },

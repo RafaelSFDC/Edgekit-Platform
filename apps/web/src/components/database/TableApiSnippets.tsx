@@ -110,7 +110,7 @@ const channel = edgekit
   });
 
 // Ou via WebSocket multiplexado nativo:
-const ws = new WebSocket('${wsUrl}/api/v1/realtime/ws?apikey=${anonKey}');
+const ws = new WebSocket('${wsUrl}/api/v1/realtime/ws'); // cookie de sessão vai no handshake
 ws.onopen = () => {
   ws.send(JSON.stringify({ action: 'subscribe', channel: 'db:${tableName}' }));
 };

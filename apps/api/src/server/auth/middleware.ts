@@ -24,11 +24,10 @@ export function authContextMiddleware(): MiddlewareHandler<AppEnv> {
       }
     }
 
-    // 2. Checa Chave de API (Headers ou Query)
+    // 2. Checa Chave de API (apenas headers: nunca query string, que vaza em logs/histórico)
     const rawApiKey =
       c.req.header('apikey') ||
-      c.req.header('x-api-key') ||
-      c.req.query('apikey')
+      c.req.header('x-api-key')
 
     const authHeader = c.req.header('authorization')
     let bearerToken: string | undefined

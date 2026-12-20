@@ -112,6 +112,7 @@ channel.on('presence.sync', (users) => {
 // Conectar ao canal
 channel.subscribe()
 ```
+O WebSocket autentica pela sessão do usuário (cookie HttpOnly enviado no handshake); a chave de API não vai na URL. Em runtime não-browser, use um transporte que permita headers (a conexão realtime exige identidade de sessão ou `service_role`).
 
 ---
 

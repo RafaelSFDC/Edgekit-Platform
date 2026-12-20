@@ -147,7 +147,8 @@ export function createEdgekitClient(options: EdgekitClientOptions) {
     }
 
     const wsProtocol = baseUrl.startsWith('https') ? 'wss' : 'ws'
-    const wsUrl = `${baseUrl.replace(/^https?/, wsProtocol)}/api/v1/realtime/ws?apikey=${encodeURIComponent(apiKey)}`
+    // Sem chave na URL: o navegador envia o cookie de sessão no handshake.
+    const wsUrl = `${baseUrl.replace(/^https?/, wsProtocol)}/api/v1/realtime/ws`
 
     sharedSocket = new (globalThis as any).WebSocket(wsUrl)
 
