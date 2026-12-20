@@ -47,6 +47,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm setup:local
       - run: pnpm test
+      - run: pnpm --filter @edgekit/platform-web build
+      - run: pnpm smoke:workerd
 
   build:
     name: Build

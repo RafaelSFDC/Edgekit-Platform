@@ -8,6 +8,7 @@ import { checkIpAccess, resolveCorsOrigin } from './auth/security'
 import { authContextMiddleware } from './auth/middleware'
 import { d1SessionMiddleware } from './middleware/d1-session'
 import { cachePrivacyMiddleware } from './middleware/cache-privacy'
+import { serverTimingMiddleware } from './middleware/server-timing'
 import { rateLimit } from './middleware/rate-limit'
 import { auditMutations } from './auth/audit'
 import { authRoutes } from './routes/auth.routes'
@@ -30,7 +31,7 @@ app.use(
     origin: async (origin, c) => (await resolveCorsOrigin(origin, c)) || '',
     allowHeaders: ['Content-Type', 'Authorization', 'apikey', 'x-api-key', 'X-Requested-With', 'x-app-secret'],
     allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    exposeHeaders: ['Content-Length', 'X-Edgekit-Version', 'set-auth-token', 'Retry-After'],
+    exposeHeaders: ['Content-Length', 'X-Edgekit-Version', 'set-auth-token', 'Retry-After', 'Server-Timing'],
     credentials: true,
   }),
 )
@@ -50,6 +51,7 @@ app.use('/api/*', async (c, next) => {
   await next()
 })
 app.use('/api/*', d1SessionMiddleware())
+app.use('/api/*', serverTimingMiddleware())
 app.use('/api/*', authContextMiddleware())
 
 // Rate limiting nas rotas sensíveis (após o contexto de identidade)

@@ -2177,6 +2177,50 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       expect(res.headers.get('access-control-allow-origin')).not.toBe('https://attacker.example')
     })
 
+    it('Server-Timing: expõe duração e métricas de cache incrementais', async () => {
+      const parseCache = (header: string) => {
+        const match = header.match(/cache;desc="(\d+) hits, (\d+) misses"/)
+        return match ? { hits: Number(match[1]), misses: Number(match[2]) } : null
+      }
+
+      // Tabela nova: a primeira leitura popula o cache (miss) e a segunda reusa (hit)
+      const createRes = await app.request('/api/v1/admin/tables', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({
+          name: 'timing_probe',
+          columns: [{ name: 'id', type: 'TEXT', primaryKey: true }],
+        }),
+      })
+      expect(createRes.status).toBe(201)
+
+      const first = await app.request('/api/v1/db/timing_probe', {
+        headers: { apikey: serviceRoleKey },
+      })
+      const second = await app.request('/api/v1/db/timing_probe', {
+        headers: { apikey: serviceRoleKey },
+      })
+
+      const firstTiming = first.headers.get('server-timing') || ''
+      const secondTiming = second.headers.get('server-timing') || ''
+
+      expect(firstTiming).toContain('app;dur=')
+      expect(firstTiming).toContain('db;dur=')
+
+      const firstCache = parseCache(firstTiming)
+      const secondCache = parseCache(secondTiming)
+      expect(firstCache).not.toBeNull()
+      expect(secondCache).not.toBeNull()
+      expect(firstCache!.misses).toBe(1)
+      expect(secondCache!.hits).toBe(1)
+
+      const dropRes = await app.request('/api/v1/admin/tables/timing_probe', {
+        method: 'DELETE',
+        headers: { Cookie: adminCookie },
+      })
+      expect(dropRes.status).toBe(200)
+    })
+
     it('Cache Privacy: respostas administrativas autenticadas são private/no-store', async () => {
       const res = await app.request('/api/v1/admin/stats', {
         headers: { Cookie: adminCookie },

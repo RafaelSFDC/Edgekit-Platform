@@ -10,6 +10,8 @@
  * raw() não preserva colunas duplicadas em resultados de batch.
  */
 
+import { getRequestMetrics, recordDbOperation, recordDbOperationFor, type RequestMetrics } from '../metrics/request-metrics'
+
 interface D1ResultLike {
   results: unknown[]
   success?: boolean
@@ -31,12 +33,14 @@ export interface D1DatabaseLike {
 interface ReadEntry {
   kind: 'read'
   statement: D1StatementLike
+  metrics?: RequestMetrics
   resolve: (result: D1ResultLike) => void
   reject: (error: unknown) => void
 }
 
 interface DirectEntry {
   kind: 'direct'
+  metrics?: RequestMetrics
   execute: () => Promise<unknown>
   resolve: (value: unknown) => void
   reject: (error: unknown) => void
@@ -45,6 +49,7 @@ interface DirectEntry {
 interface BatchEntry {
   kind: 'batch'
   statements: D1StatementLike[]
+  metrics?: RequestMetrics
   resolve: (results: D1ResultLike[]) => void
   reject: (error: unknown) => void
 }
@@ -114,21 +119,21 @@ export class CoalescingD1 implements D1DatabaseLike {
     )
 
     return new Promise<D1ResultLike[]>((resolve, reject) => {
-      this.#queue.push({ kind: 'batch', statements: nativeStatements, resolve, reject })
+      this.#queue.push({ kind: 'batch', statements: nativeStatements, metrics: getRequestMetrics(), resolve, reject })
       this.#schedule()
     })
   }
 
   enqueueRead(statement: D1StatementLike): Promise<D1ResultLike> {
     return new Promise((resolve, reject) => {
-      this.#queue.push({ kind: 'read', statement, resolve, reject })
+      this.#queue.push({ kind: 'read', statement, metrics: getRequestMetrics(), resolve, reject })
       this.#schedule()
     })
   }
 
   enqueueDirect(execute: () => Promise<unknown>): Promise<unknown> {
     return new Promise((resolve, reject) => {
-      this.#queue.push({ kind: 'direct', execute, resolve, reject })
+      this.#queue.push({ kind: 'direct', execute, metrics: getRequestMetrics(), resolve, reject })
       this.#schedule()
     })
   }
@@ -167,6 +172,9 @@ export class CoalescingD1 implements D1DatabaseLike {
         }
 
         const entry = this.#queue.shift()!
+        const metrics = entry.metrics
+        const startedAt = performance.now()
+
         try {
           if (entry.kind === 'direct') {
             entry.resolve(await entry.execute())
@@ -175,6 +183,8 @@ export class CoalescingD1 implements D1DatabaseLike {
           }
         } catch (error) {
           entry.reject(error)
+        } finally {
+          recordDbOperationFor(metrics, performance.now() - startedAt)
         }
       }
     } finally {
@@ -184,6 +194,7 @@ export class CoalescingD1 implements D1DatabaseLike {
   }
 
   async #flushReads(reads: ReadEntry[]): Promise<void> {
+    const startedAt = performance.now()
     try {
       const results = await this.#db.batch(reads.map((read) => read.statement))
       reads.forEach((read, index) => {
@@ -198,6 +209,14 @@ export class CoalescingD1 implements D1DatabaseLike {
         } catch (error) {
           read.reject(error)
         }
+      }
+    } finally {
+      // Divide a duração do batch entre as leituras: cada request registra a sua
+      // parte (a soma continua igual ao total) mesmo se o flush rodar em outro ALS.
+      const duration = performance.now() - startedAt
+      const perRead = reads.length > 0 ? duration / reads.length : 0
+      for (const read of reads) {
+        recordDbOperationFor(read.metrics, perRead)
       }
     }
   }
@@ -221,3 +240,4 @@ export function coalesceD1(db: D1DatabaseLike): CoalescingD1 {
   coalescedByBinding.set(db as object, wrapper)
   return wrapper
 }
+

@@ -41,14 +41,19 @@ authRoutes.get('/setup-status', async (c) => {
         adminCount: adminCount?.count ?? 0,
       },
     })
-  } catch {
-    return c.json({
-      success: true,
-      data: {
-        isSetupComplete: false,
-        adminCount: 0,
+  } catch (err: any) {
+    // Não mascara banco indisponível como "não configurado" (evita setup acidental)
+    console.error('[Admin] Falha ao consultar status de setup:', err)
+    return c.json(
+      {
+        success: false,
+        error: {
+          code: 'DATABASE_UNAVAILABLE',
+          message: 'Não foi possível consultar o estado do banco de dados.',
+        },
       },
-    })
+      500,
+    )
   }
 })
 

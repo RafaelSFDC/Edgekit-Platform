@@ -6,6 +6,8 @@
  * descartadas logicamente (comparação de epoch por entrada) sem scan de
  * prefixo. Um TTL por entrada serve de backstop caso a fonte falhe.
  */
+import { recordCacheHit, recordCacheMiss } from '../metrics/request-metrics'
+
 export interface EpochCacheOptions {
   defaultTtlMs?: number
   epochTtlMs?: number
@@ -53,9 +55,11 @@ export class EpochCache {
     const cached = this.#entries.get(key)
 
     if (cached && cached.epoch === epoch && cached.expiresAt > Date.now()) {
+      recordCacheHit()
       return cached.value as T
     }
 
+    recordCacheMiss()
     const value = await loader()
 
     // Se houve invalidate() durante o load, não repopula com dado potencialmente velho
