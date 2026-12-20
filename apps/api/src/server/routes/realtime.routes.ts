@@ -1,6 +1,7 @@
 import { Hono, type Context } from 'hono'
 import type { AppEnv } from '../types'
 import { getBindings } from '../env'
+import { requireAuth } from '../auth/middleware'
 
 export const realtimeRoutes = new Hono<AppEnv>()
 
@@ -91,8 +92,8 @@ realtimeRoutes.get('/:channel/ws', async (c) => {
   return handleWebSocketUpgrade(c, channel)
 })
 
-// Disparar broadcast em um canal via HTTP
-realtimeRoutes.post('/:channel/broadcast', async (c) => {
+// Disparar broadcast em um canal via HTTP (exige autenticação)
+realtimeRoutes.post('/:channel/broadcast', requireAuth(), async (c) => {
   const channel = c.req.param('channel')
 
   if (channel.startsWith('_ek_') || channel.startsWith('db:')) {
@@ -134,8 +135,8 @@ realtimeRoutes.post('/:channel/broadcast', async (c) => {
   return c.json({ success: true, message: 'Broadcast simulado (sem Durable Object)' })
 })
 
-// Obter usuários na sala / canal
-realtimeRoutes.get('/:channel/presence', async (c) => {
+// Obter usuários na sala / canal (exige autenticação)
+realtimeRoutes.get('/:channel/presence', requireAuth(), async (c) => {
   const channel = c.req.param('channel')
   const bindings = await getBindings()
 

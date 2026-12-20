@@ -21,7 +21,7 @@ export const storageRoutes = new Hono<AppEnv>()
 // =========================================================================
 
 // Listar buckets cadastrados
-storageRoutes.get('/buckets', async (c) => {
+storageRoutes.get('/buckets', requireAdmin(), async (c) => {
   const db = await getDb()
   const buckets = await db.select().from(ekStorageBuckets).all()
 
@@ -118,8 +118,8 @@ storageRoutes.put('/buckets/:name', requireAdmin(), async (c) => {
 // 2. OPERAÇÕES DE ARQUIVOS (Upload, List, Download, Signed URLs)
 // =========================================================================
 
-// Listar arquivos de um bucket
-storageRoutes.get('/:bucket/list', async (c) => {
+// Listar arquivos de um bucket (exige autenticação; regras do bucket aplicadas na etapa de políticas)
+storageRoutes.get('/:bucket/list', requireAuth(), async (c) => {
   const bucket = c.req.param('bucket')
   const db = await getDb()
 

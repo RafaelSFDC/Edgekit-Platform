@@ -1,12 +1,13 @@
 import { Hono } from 'hono'
 import type { AppEnv } from '../types'
 import { getBindings } from '../env'
+import { requireAdmin, requireAuth } from '../auth/middleware'
 import { listLocalFunctions, getLocalFunction } from '../../../../../functions/index'
 
 export const functionsRoutes = new Hono<AppEnv>()
 
 // 1. Lista de funções locais registradas na instância (Seção 11.1 e 15.7)
-functionsRoutes.get('/', async (c) => {
+functionsRoutes.get('/', requireAuth(), async (c) => {
   const functions = listLocalFunctions()
   return c.json({
     success: true,
@@ -14,7 +15,7 @@ functionsRoutes.get('/', async (c) => {
   })
 })
 
-functionsRoutes.get('/list', async (c) => {
+functionsRoutes.get('/list', requireAuth(), async (c) => {
   const functions = listLocalFunctions()
   return c.json({
     success: true,
@@ -23,7 +24,7 @@ functionsRoutes.get('/list', async (c) => {
 })
 
 // 2. Status e capacidades de funções (opt-in via ENABLE_FUNCTIONS)
-functionsRoutes.get('/status', async (c) => {
+functionsRoutes.get('/status', requireAuth(), async (c) => {
   const bindings = await getBindings()
   const isDynamicEnabled = bindings.ENABLE_FUNCTIONS === 'true'
   const localFunctions = listLocalFunctions()
@@ -42,8 +43,8 @@ functionsRoutes.get('/status', async (c) => {
   })
 })
 
-// 3. Execução de Dynamic Worker (Opt-in com ENABLE_FUNCTIONS=true)
-functionsRoutes.all('/dynamic/:scriptName/*', async (c) => {
+// 3. Execução de Dynamic Worker (Opt-in com ENABLE_FUNCTIONS=true, restrito a admin/service_role)
+functionsRoutes.all('/dynamic/:scriptName/*', requireAdmin(), async (c) => {
   const scriptName = c.req.param('scriptName')
   const bindings = await getBindings()
 
@@ -152,5 +153,5 @@ async function executeLocalFunction(c: any) {
   }
 }
 
-functionsRoutes.all('/:functionName', executeLocalFunction)
-functionsRoutes.all('/:functionName/*', executeLocalFunction)
+functionsRoutes.all('/:functionName', requireAuth(), executeLocalFunction)
+functionsRoutes.all('/:functionName/*', requireAuth(), executeLocalFunction)

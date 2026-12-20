@@ -687,6 +687,19 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       expect(json.data.some((b: any) => b.name === createdBucketName)).toBe(true)
     })
 
+    it('GET /api/v1/storage/:bucket/list exige autenticação', async () => {
+      const anonRes = await app.request(`/api/v1/storage/${createdBucketName}/list`)
+      expect(anonRes.status).toBe(401)
+
+      const adminRes = await app.request(`/api/v1/storage/${createdBucketName}/list`, {
+        headers: { Cookie: adminCookie },
+      })
+      expect(adminRes.status).toBe(200)
+      const json: any = await adminRes.json()
+      expect(json.success).toBe(true)
+      expect(Array.isArray(json.data)).toBe(true)
+    })
+
     it('POST /api/v1/storage/:bucket/upload com arquivo respeitando as políticas faz upload com sucesso', async () => {
       const boundary = '----WebKitFormBoundary7MA4YWxkTrZu0gW'
       const fileContent = 'Edgekit Platform - Documento Secreto de Alta Performance'
@@ -836,12 +849,28 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
     const webhookSecret = 'whsec_super_secret_signing_key_99'
 
     it('GET /api/v1/realtime/:channel/presence retorna contagem de usuários', async () => {
-      const res = await app.request('/api/v1/realtime/general/presence')
+      const res = await app.request('/api/v1/realtime/general/presence', {
+        headers: { Cookie: adminCookie },
+      })
       expect(res.status).toBe(200)
       const json: any = await res.json()
       expect(json.success).toBe(true)
       expect(typeof json.count).toBe('number')
       expect(Array.isArray(json.users)).toBe(true)
+    })
+
+    it('GET /api/v1/realtime/:channel/presence exige autenticação', async () => {
+      const res = await app.request('/api/v1/realtime/general/presence')
+      expect(res.status).toBe(401)
+    })
+
+    it('POST /api/v1/realtime/:channel/broadcast exige autenticação', async () => {
+      const res = await app.request('/api/v1/realtime/general/broadcast', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ event: 'spoof', data: {} }),
+      })
+      expect(res.status).toBe(401)
     })
 
     it('POST /api/v1/realtime/:channel/broadcast transmite mensagem para canal', async () => {
@@ -968,12 +997,19 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
 
   describe('Edge Functions Hardening & Guardrail de Plano Free (Fase 6)', () => {
     it('GET /api/v1/functions/status informa que Edge Functions estão desabilitadas por padrão no plano Free', async () => {
-      const res = await app.request('/api/v1/functions/status')
+      const res = await app.request('/api/v1/functions/status', {
+        headers: { Cookie: adminCookie },
+      })
       expect(res.status).toBe(200)
       const json: any = await res.json()
       expect(json.success).toBe(true)
       expect(json.data.functionsEnabled).toBe(false)
       expect(json.data.notice).toContain('plano Free')
+    })
+
+    it('GET /api/v1/functions/status exige autenticação', async () => {
+      const res = await app.request('/api/v1/functions/status')
+      expect(res.status).toBe(401)
     })
 
     it('GET /api/v1/functions/dynamic/:scriptName/* bloqueia execução no Free Tier retornando HTTP 501', async () => {
@@ -984,6 +1020,13 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       const json: any = await res.json()
       expect(json.error.code).toBe('DYNAMIC_WORKERS_UNAVAILABLE')
       expect(json.error.howToEnable).toContain('ENABLE_FUNCTIONS=true')
+    })
+
+    it('GET /api/v1/functions/dynamic/:scriptName/* exige autenticação', async () => {
+      const res = await app.request('/api/v1/functions/dynamic/pdf-generator/run')
+      expect(res.status).toBe(403)
+      const json: any = await res.json()
+      expect(json.error.code).toBe('FORBIDDEN')
     })
   })
 
@@ -1561,12 +1604,21 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
     it('Proteção de Canais Realtime: Rejeita subscrições ou broadcasts a canais do sistema (_ek_*)', async () => {
       const broadcastRes = await app.request('/api/v1/realtime/_ek_system/broadcast', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', apikey: anonKey },
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
         body: JSON.stringify({ event: 'malicious_event', payload: {} }),
       })
       expect(broadcastRes.status).toBe(403)
       const broadcastJson: any = await broadcastRes.json()
       expect(broadcastJson.error.code).toBe('FORBIDDEN_CHANNEL')
+    })
+
+    it('Proteção de Canais Realtime: anônimo não alcança o broadcast nem em canais internos', async () => {
+      const broadcastRes = await app.request('/api/v1/realtime/_ek_system/broadcast', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: anonKey },
+        body: JSON.stringify({ event: 'malicious_event', payload: {} }),
+      })
+      expect(broadcastRes.status).toBe(401)
     })
 
     it('Fase 1 Security: POST /api/v1/admin/seed-demo foi removido e retorna 404', async () => {
@@ -2207,7 +2259,9 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
     })
 
     it('Edge Functions Locais: GET /api/v1/functions lista funções locais com metadados', async () => {
-      const res = await app.request('/api/v1/functions')
+      const res = await app.request('/api/v1/functions', {
+        headers: { Cookie: adminCookie },
+      })
       expect(res.status).toBe(200)
       const json: any = await res.json()
       expect(json.success).toBe(true)
@@ -2217,9 +2271,21 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       expect(names).toContain('health-check')
     })
 
+    it('Edge Functions Locais: invocação anônima é rejeitada com 401', async () => {
+      const listRes = await app.request('/api/v1/functions')
+      expect(listRes.status).toBe(401)
+
+      const invokeRes = await app.request('/api/v1/functions/hello?name=Anon', {
+        headers: { apikey: anonKey },
+      })
+      expect(invokeRes.status).toBe(401)
+    })
+
     it('Edge Functions Locais: Invocação GET e POST de /api/v1/functions/hello', async () => {
       // 1. Invocação GET com query param
-      const getRes = await app.request('/api/v1/functions/hello?name=EdgeTester')
+      const getRes = await app.request('/api/v1/functions/hello?name=EdgeTester', {
+        headers: { Cookie: adminCookie },
+      })
       expect(getRes.status).toBe(200)
       const getJson: any = await getRes.json()
       expect(getJson.success).toBe(true)
@@ -2229,7 +2295,7 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       // 2. Invocação POST com JSON payload
       const postRes = await app.request('/api/v1/functions/hello', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
         body: JSON.stringify({ name: 'CloudflareWorker' }),
       })
       expect(postRes.status).toBe(200)
@@ -2239,7 +2305,9 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
     })
 
     it('Edge Functions Locais: Invocação de /api/v1/functions/health-check retorna status', async () => {
-      const res = await app.request('/api/v1/functions/health-check')
+      const res = await app.request('/api/v1/functions/health-check', {
+        headers: { Cookie: adminCookie },
+      })
       expect(res.status).toBe(200)
       const json: any = await res.json()
       expect(json.success).toBe(true)
@@ -2248,7 +2316,9 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
     })
 
     it('Edge Functions Locais: Função inexistente retorna HTTP 404', async () => {
-      const res = await app.request('/api/v1/functions/funcao_que_nao_existe')
+      const res = await app.request('/api/v1/functions/funcao_que_nao_existe', {
+        headers: { Cookie: adminCookie },
+      })
       expect(res.status).toBe(404)
       const json: any = await res.json()
       expect(json.success).toBe(false)
