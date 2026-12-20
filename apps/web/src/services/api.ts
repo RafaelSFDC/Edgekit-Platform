@@ -4,7 +4,7 @@ import type {
   SqlQueryResult,
   StorageFile,
   SetupStatusResponse,
-  PlatformKeys,
+  ApiKeyMetadata,
   TablePolicy,
   SecuritySettings,
   WebhookInfo,
@@ -41,6 +41,13 @@ export interface ApiRequestOptions {
   headers?: Record<string, string>;
   errorMessage?: string;
   skipErrorCheck?: boolean;
+}
+
+let unauthorizedHandler: (() => void) | null = null;
+
+/** Registra um handler global para respostas 401 (ex: derrubar a sessão local). */
+export function setUnauthorizedHandler(handler: (() => void) | null) {
+  unauthorizedHandler = handler;
 }
 
 export interface ApiRequestResult<T = any> {
@@ -92,6 +99,15 @@ export async function apiRequest<T = any>(
     json = text ? JSON.parse(text) : {};
   } catch {
     json = { success: false, error: { message: text } };
+  }
+
+  if (res.status === 401 && !path.startsWith('/api/v1/admin/login') && !path.startsWith('/api/v1/admin/me')) {
+    // Rotas de login/probe tratam o 401 localmente; as demais derrubam a sessão
+    try {
+      unauthorizedHandler?.();
+    } catch {
+      // handler nunca deve quebrar a requisição
+    }
   }
 
   if (!skipErrorCheck && (!res.ok || json.success === false)) {
@@ -252,18 +268,27 @@ export async function dropTable(tableName: string): Promise<boolean> {
 // 3. OPERAÇÕES CRUD NO BANCO DE DADOS (D1)
 // =========================================================================
 
+export interface TableRowsPage {
+  rows: any[];
+  meta: { total: number; limit: number; offset: number; hasMore: boolean };
+}
+
 export async function fetchTableRows(
   table: string,
   limit = 50,
   offset = 0
-): Promise<any[]> {
-  const { data } = await apiRequest<any[]>(
+): Promise<TableRowsPage> {
+  const { json } = await apiRequest<any>(
     `/api/v1/db/${encodeURIComponent(table)}?limit=${limit}&offset=${offset}`,
     {
       errorMessage: `Falha ao carregar registros da tabela "${table}".`,
     }
   );
-  return data || [];
+  const rows = json.data || [];
+  return {
+    rows,
+    meta: json.meta || { total: rows.length, limit, offset, hasMore: false },
+  };
 }
 
 export async function insertTableRow(table: string, record: any): Promise<any> {
@@ -509,11 +534,11 @@ export async function generateSignedUrl(
 // 6. CHAVES, CONFIGURAÇÃO PÚBLICA E REALTIME BROADCAST
 // =========================================================================
 
-export async function fetchKeys(): Promise<PlatformKeys> {
-  const { data } = await apiRequest<PlatformKeys>('/api/v1/admin/keys', {
+export async function fetchKeys(): Promise<ApiKeyMetadata[]> {
+  const { data } = await apiRequest<ApiKeyMetadata[]>('/api/v1/admin/keys', {
     errorMessage: 'Falha ao obter credenciais da plataforma.',
   });
-  return data || {};
+  return data || [];
 }
 
 export async function fetchPublicConfig(): Promise<any> {
@@ -793,3 +818,4 @@ export async function testWebhook(id: string): Promise<{
   });
   return data;
 }
+

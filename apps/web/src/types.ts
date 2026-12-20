@@ -53,10 +53,13 @@ export interface SetupStatusResponse {
   appName?: string;
 }
 
-export interface PlatformKeys {
-  anonKey?: string;
-  serviceRoleKey?: string;
-  jwtSecretConfigured?: boolean;
+export interface ApiKeyMetadata {
+  id: string;
+  name: string;
+  keyPrefix: string;
+  type: 'anon' | 'service_role' | string;
+  role?: string;
+  createdAt?: string;
 }
 
 export interface TablePolicy {

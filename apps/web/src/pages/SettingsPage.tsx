@@ -25,15 +25,15 @@ import { toast } from 'sonner';
 
 export const SettingsPage: React.FC = () => {
   const { t } = useI18n();
-  const { data: keys = {}, isLoading } = usePlatformKeysQuery();
-  const { data: publicConfig } = usePublicConfigQuery();
+  const { data: keys = [], isLoading } = usePlatformKeysQuery();
+  const { data: publicConfig, isLoading: isLoadingPublicConfig } = usePublicConfigQuery();
   const { data: securitySettings } = useSecuritySettingsQuery();
   const updateSecurityMutation = useUpdateSecuritySettingsMutation();
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
-  const displayAnonKey = publicConfig?.anonKey || keys.anonKey || 'ek_anon_default';
-  const displayServiceKey = keys.serviceRoleKey || 'ek_sec_protected';
+  // A anon key é pública e vem da configuração pública; nunca inventamos um valor.
+  const displayAnonKey = publicConfig?.anonKey ?? null;
 
   // Security Form State
   const [allowedOrigins, setAllowedOrigins] = useState<string[]>([]);
@@ -125,12 +125,13 @@ export const SettingsPage: React.FC = () => {
           <CardContent>
             <div className="flex items-center gap-2 bg-muted/60 p-2.5 rounded-xl border border-border">
               <code className="text-xs font-mono text-foreground flex-1 truncate">
-                {isLoading ? '...' : displayAnonKey}
+                {isLoadingPublicConfig ? '...' : displayAnonKey ?? 'Não configurada'}
               </code>
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => copyToClipboard(displayAnonKey, 'anon')}
+                onClick={() => displayAnonKey && copyToClipboard(displayAnonKey, 'anon')}
+                disabled={!displayAnonKey}
                 className="gap-1.5 text-xs h-7 shrink-0"
               >
                 {copiedKey === 'anon' ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5" />}
@@ -157,17 +158,24 @@ export const SettingsPage: React.FC = () => {
           <CardContent>
             <div className="flex items-center gap-2 bg-muted/60 p-2.5 rounded-xl border border-border">
               <code className="text-xs font-mono text-foreground flex-1 truncate">
-                {isLoading ? '...' : displayServiceKey}
+                {isLoading ? '...' : '•••••••• (protegida: a API nunca devolve a service role key)'}
               </code>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => copyToClipboard(displayServiceKey, 'service')}
-                className="gap-1.5 text-xs h-7 shrink-0"
-              >
-                {copiedKey === 'service' ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5" />}
-                <span>{copiedKey === 'service' ? t.settings.copied : t.settings.copy}</span>
-              </Button>
+            </div>
+
+            {/* Metadados das chaves ativas (a API retorna apenas prefixo e tipo) */}
+            <div className="mt-3 space-y-1.5">
+              {keys.map((key) => (
+                <div
+                  key={key.id}
+                  className="flex items-center justify-between gap-2 text-[11px] font-mono text-muted-foreground border border-border/60 rounded-lg px-2.5 py-1.5"
+                >
+                  <span className="truncate">{key.name}</span>
+                  <span className="flex items-center gap-2 shrink-0">
+                    <Badge variant="outline" className="text-[10px]">{key.type}</Badge>
+                    <span>{key.keyPrefix}…</span>
+                  </span>
+                </div>
+              ))}
             </div>
           </CardContent>
         </Card>

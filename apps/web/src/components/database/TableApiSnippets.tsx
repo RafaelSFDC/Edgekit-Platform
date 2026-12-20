@@ -13,7 +13,7 @@ type SnippetType = 'select' | 'insert' | 'update' | 'delete' | 'realtime' | 'sdk
 
 export const TableApiSnippets: React.FC<TableApiSnippetsProps> = ({
   tableName,
-  anonKey = 'ek_anon_key_here',
+  anonKey = 'SUA_ANON_KEY',
   originUrl = typeof window !== 'undefined' ? window.location.origin : 'https://your-domain.com',
 }) => {
   const [activeSnippet, setActiveSnippet] = useState<SnippetType>('sdk');

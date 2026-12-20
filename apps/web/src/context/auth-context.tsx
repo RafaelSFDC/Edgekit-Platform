@@ -6,6 +6,7 @@ import {
   loginAdminCredentials,
   logoutAuth,
   checkSetupStatus,
+  setUnauthorizedHandler,
 } from '../services/api';
 import type { AdminUser } from '../types';
 
@@ -71,6 +72,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     checkAuth();
   }, [checkAuth]);
+
+  // Resposta 401 em qualquer chamada derruba o estado local de sessão
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      setIsAuthenticated(false);
+      setAdmin(null);
+      setApiKey(null);
+    });
+    return () => setUnauthorizedHandler(null);
+  }, []);
 
   const login = async (key: string): Promise<boolean> => {
     setIsLoggingIn(true);

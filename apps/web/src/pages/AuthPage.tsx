@@ -16,7 +16,8 @@ export const AuthPage: React.FC = () => {
   const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<AuthActiveTab>('users');
 
-  const { data: users = [], refetch, isLoading } = useTableRowsQuery('users');
+  const { data: usersPage, refetch, isLoading } = useTableRowsQuery('users');
+  const users = usersPage?.rows ?? [];
   const { data: publicConfig } = usePublicConfigQuery();
 
   return (

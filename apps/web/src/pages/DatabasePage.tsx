@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Table, Sparkles, Shield, Lock } from 'lucide-react';
 import { useI18n } from '../i18n/context';
 import {
@@ -12,7 +12,7 @@ import {
   useCreateTableMutation,
   useDropTableMutation,
 } from '../hooks/api/use-database';
-import { usePlatformKeysQuery } from '../hooks/api/use-auth';
+import { usePublicConfigQuery } from '../hooks/api/use-auth';
 import { PageLayout } from '../components/layout/PageLayout';
 import { PageHeader } from '@/components/ui/page-header';
 import { Button } from '@/components/ui/button';
@@ -59,6 +59,8 @@ export const DatabasePage: React.FC = () => {
   const [activeMainTab, setActiveMainTab] = useState<'explorer' | 'query-builder'>('explorer');
   const [tableSubTab, setTableSubTab] = useState<'data' | 'rls' | 'api'>('data');
   const [selectedTable, setSelectedTable] = useState<string>('');
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(50);
 
   // Modals
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -67,9 +69,23 @@ export const DatabasePage: React.FC = () => {
   // Queries
   const { data: tables = [], refetch: refetchTables, isLoading: _loadingTables } = useTablesQuery();
   const currentTable = selectedTable || (tables.length > 0 ? tables[0].name : '');
-  const { data: rows = [], refetch: refetchRows, isLoading: loadingRows } = useTableRowsQuery(currentTable);
-  const { data: platformKeys = {} } = usePlatformKeysQuery();
+  const { data: rowsPage, refetch: refetchRows, isLoading: loadingRows } = useTableRowsQuery(
+    currentTable,
+    pageSize,
+    page * pageSize,
+  );
+  const rows = rowsPage?.rows ?? [];
+  const hasMore = rowsPage?.meta?.hasMore ?? false;
+  const { data: publicConfig } = usePublicConfigQuery();
   const { data: rawPolicy, refetch: refetchPolicy } = useTablePolicyQuery(currentTable);
+
+  // Se a página atual ficou fora de alcance (ex: linhas excluídas), volta para a última válida
+  useEffect(() => {
+    const total = rowsPage?.meta?.total;
+    if (typeof total === 'number' && page > 0 && page * pageSize >= total) {
+      setPage(Math.max(0, Math.ceil(total / pageSize) - 1));
+    }
+  }, [rowsPage, page, pageSize]);
 
   // Mutations
   const deleteRowMutation = useDeleteTableRowMutation();
@@ -84,6 +100,7 @@ export const DatabasePage: React.FC = () => {
   const handleSelectTable = (name: string) => {
     setSelectedTable(name);
     setTableSubTab('data');
+    setPage(0);
   };
 
   const handleInsertRow = async (record: Record<string, any>) => {
@@ -116,11 +133,13 @@ export const DatabasePage: React.FC = () => {
     await createTableMutation.mutateAsync(params);
     refetchTables();
     setSelectedTable(params.name);
+    setPage(0);
   };
 
   const handleDropTable = async (name: string) => {
     await dropTableMutation.mutateAsync(name);
     refetchTables();
+    setPage(0);
     if (selectedTable === name) {
       setSelectedTable('');
     }
@@ -196,6 +215,46 @@ export const DatabasePage: React.FC = () => {
                 )}
               </div>
 
+              {/* Paginação de registros */}
+              <div className="flex items-center gap-1.5">
+                <select
+                  aria-label="Linhas por página"
+                  value={pageSize}
+                  onChange={(e) => {
+                    setPageSize(Number(e.target.value));
+                    setPage(0);
+                  }}
+                  className="h-7 rounded-md bg-muted/60 border border-border/70 px-1.5 text-xs text-foreground"
+                >
+                  {[25, 50, 100, 250].map((size) => (
+                    <option key={size} value={size}>
+                      {size} linhas
+                    </option>
+                  ))}
+                </select>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-7 px-2 text-xs cursor-pointer"
+                  disabled={page === 0}
+                  onClick={() => setPage((p) => Math.max(0, p - 1))}
+                >
+                  Anterior
+                </Button>
+                <span className="text-xs text-muted-foreground whitespace-nowrap">
+                  Página {page + 1}
+                </span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-7 px-2 text-xs cursor-pointer"
+                  disabled={!hasMore}
+                  onClick={() => setPage((p) => p + 1)}
+                >
+                  Próxima
+                </Button>
+              </div>
+
               {/* Sub-abas da Tabela */}
               <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-lg border border-border/70 self-stretch sm:self-auto justify-end">
                 <Button
@@ -258,7 +317,7 @@ export const DatabasePage: React.FC = () => {
               ) : (
                 <TableApiSnippets
                   tableName={currentTable}
-                  anonKey={platformKeys.anonKey}
+                  anonKey={publicConfig?.anonKey ?? undefined}
                 />
               )}
             </div>
@@ -291,3 +350,4 @@ export const DatabasePage: React.FC = () => {
     </PageLayout>
   );
 };
+
