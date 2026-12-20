@@ -25,6 +25,12 @@ describe('resolveAuthSecret', () => {
 
   it('mantém fallback de desenvolvimento fora de produção', () => {
     expect(resolveAuthSecret({ ENVIRONMENT: 'development' })).toContain('dev-edgekit')
-    expect(resolveAuthSecret({})).toContain('dev-edgekit')
+  })
+
+  it('falha fechado quando o ambiente não está definido (nunca usa o segredo de dev)', () => {
+    expect(() => resolveAuthSecret({})).toThrow(/BETTER_AUTH_SECRET is not configured/)
+    expect(() => resolveAuthSecret({ ENVIRONMENT: 'staging' })).toThrow(
+      /BETTER_AUTH_SECRET is not configured/,
+    )
   })
 })

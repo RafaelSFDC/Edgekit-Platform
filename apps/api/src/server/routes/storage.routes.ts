@@ -23,6 +23,7 @@ import {
   canReadObject,
   canWriteObject,
   resolveBucketConfig,
+  UNREGISTERED_BUCKET_CONFIG,
   type BucketConfig,
 } from '../storage/access'
 import { resolveUploadMimeType } from '../storage/mime'
@@ -33,7 +34,7 @@ import {
 } from '../storage/image-transform'
 import { getBindings } from '../env'
 import { getRequestCaller } from '../auth/caller'
-import { requireAuth, requireAdmin } from '../auth/middleware'
+import { requireAuth, requireAdmin, requireAdminRole } from '../auth/middleware'
 import { publicErrorMessage } from '../errors'
 
 export const storageRoutes = new Hono<AppEnv>()
@@ -117,9 +118,9 @@ storageRoutes.get('/buckets', requireAdmin(), async (c) => {
         {
           id: 'default',
           name: 'default',
-          isPublic: false,
-          readRule: 'authenticated',
-          writeRule: 'authenticated',
+          isPublic: UNREGISTERED_BUCKET_CONFIG.isPublic,
+          readRule: UNREGISTERED_BUCKET_CONFIG.readRule,
+          writeRule: UNREGISTERED_BUCKET_CONFIG.writeRule,
           maxSizeBytes: 10485760, // 10MB
           allowedMimeTypes: '["*"]',
         },
@@ -131,7 +132,7 @@ storageRoutes.get('/buckets', requireAdmin(), async (c) => {
 })
 
 // Criar novo bucket
-storageRoutes.post('/buckets', requireAdmin(), async (c) => {
+storageRoutes.post('/buckets', requireAdminRole('admin'), async (c) => {
   const body = await c.req.json().catch(() => ({}))
   const { name, isPublic, allowedMimeTypes, maxSizeBytes, readRule, writeRule } = body
 
@@ -170,7 +171,7 @@ storageRoutes.post('/buckets', requireAdmin(), async (c) => {
 })
 
 // Atualizar políticas do bucket
-storageRoutes.put('/buckets/:name', requireAdmin(), async (c) => {
+storageRoutes.put('/buckets/:name', requireAdminRole('admin'), async (c) => {
   const name = c.req.param('name').trim()
   const body = await c.req.json().catch(() => ({}))
   const db = await getDb()

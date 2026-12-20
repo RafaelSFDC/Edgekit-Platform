@@ -5,6 +5,7 @@ import type { D1Database } from '@cloudflare/workers-types'
 import { nanoid } from 'nanoid'
 
 import { getBindings } from '../env'
+import { isProductionEnvironment } from '../errors'
 import { bundledMigrations } from './d1-dev-migrations.generated'
 import { getD1Session } from './d1-session'
 import { coalesceD1 } from './coalescing-d1'
@@ -211,7 +212,7 @@ async function ensureD1Ready(d1: D1Database): Promise<void> {
   // pelo pipeline de deploy/CI (wrangler d1 migrations apply).
   // Desonera o Worker de inspecionar tabelas e executar DDL a cada cold start.
   const bindings = await getBindings()
-  const isProduction = bindings.ENVIRONMENT === 'production'
+  const isProduction = isProductionEnvironment(bindings.ENVIRONMENT)
   const autoMigrate = bindings.AUTO_MIGRATE === 'true'
 
   if (isProduction && !autoMigrate) {

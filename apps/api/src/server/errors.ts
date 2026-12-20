@@ -40,6 +40,15 @@ export function isNonProductionEnvironment(environment: string | undefined): boo
 }
 
 /**
+ * Inverso fail-closed de {@link isNonProductionEnvironment}: qualquer ambiente
+ * desconhecido ou ausente é tratado como produção, para que um deploy que
+ * esqueça `ENVIRONMENT` nunca caia em segredos/comportamentos de desenvolvimento.
+ */
+export function isProductionEnvironment(environment: string | undefined): boolean {
+  return !isNonProductionEnvironment(environment)
+}
+
+/**
  * Mensagem segura para o cliente: negações de política continuam explícitas;
  * detalhes internos (SQL, caminhos, stack) só aparecem fora de produção.
  */

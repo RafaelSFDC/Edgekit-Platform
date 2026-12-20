@@ -110,7 +110,9 @@ Toda operação de mutação executada com sucesso via Data API (`INSERT`, `UPDA
 ## 6. Guardrails de Segurança no SQL Runner
 
 No painel de controle (Database Studio), existe um executor direto de queries SQL. Para garantir integridade total do sistema:
-* Comandos de mutação direta (`INSERT`, `UPDATE`, `DELETE`, `DROP`, `ALTER`) contra `_ek_admins`, `_ek_admin_sessions` e `_ek_api_keys` são **interceptados e rejeitados no backend com HTTP 403**.
+* Leituras e mutações que citem tabelas internas (`_ek_*`) ou de autenticação são **interceptadas e rejeitadas no backend com HTTP 403** (`FORBIDDEN_TABLE` / `FORBIDDEN_MUTATION`), inclusive quando o nome aparece entre aspas simples, dentro de parênteses, em subqueries, CTEs ou `UNION` (o SQLite aceita `FROM 'users'` e `FROM (users)` como referência de tabela). A única exceção é o `service_role` para leituras.
+* `ATTACH`, `DETACH` e `VACUUM INTO` são bloqueados (`FORBIDDEN_STATEMENT`), pois abrem ou gravam arquivos fora do escopo do D1.
+* Metadados de schema (`sqlite_master`) continuam legíveis.
 * O gerenciamento dessas tabelas deve ser feito exclusivamente pelas rotas dedicadas da API administrativa.
 
 ---

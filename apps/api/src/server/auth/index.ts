@@ -4,8 +4,30 @@ import { bearer, jwt, admin, organization, twoFactor, magicLink, emailOTP } from
 import { passkey } from '@better-auth/passkey'
 import { getDatabaseRuntime, schema } from '../db'
 import { getBindings } from '../env'
+import type { AppBindings } from '../env'
 import { ensureDefaultKeys } from './keys'
 import { getAuthSecret } from './secrets'
+
+interface AuthEmail {
+  to: string
+  subject: string
+  text: string
+}
+
+/**
+ * Remetente de e-mail dos fluxos de auth (magic link e OTP).
+ * Só existe quando há um binding `SEND_EMAIL` (Cloudflare Email Workers) e um
+ * `EMAIL_FROM` verificado. Sem isso os plugins não são registrados: é melhor a
+ * rota não existir do que vazar o link/OTP em logs (Workers Logs é 100% amostrado).
+ */
+function createAuthEmailSender(bindings: AppBindings): ((message: AuthEmail) => Promise<void>) | null {
+  const binding = bindings.SEND_EMAIL
+  const from = bindings.EMAIL_FROM?.trim()
+  if (!binding || !from) return null
+  return async ({ to, subject, text }) => {
+    await binding.send({ from, to, subject, text })
+  }
+}
 
 // A instância do Better Auth fica presa ao db (e à sessão D1) que recebeu no adapter.
 // Em produção o db é por request, então o cache também é: WeakMap evita reutilizar
@@ -34,6 +56,7 @@ export async function getAuth() {
   const bindings = await getBindings()
   const baseUrl = bindings.APP_URL || 'http://localhost:3000'
   const secret = await getAuthSecret()
+  const sendAuthEmail = createAuthEmailSender(bindings)
 
   // Garante as chaves de API essenciais no banco de forma segura (uma vez por isolate)
   await ensureDefaultKeysOnce(runtime.db)
@@ -66,16 +89,28 @@ export async function getAuth() {
       twoFactor({
         issuer: 'Edgekit Platform',
       }),
-      magicLink({
-        sendMagicLink: async ({ email, url }) => {
-          console.log(`[Edgekit Auth MagicLink] Sent to ${email}: ${url}`)
-        },
-      }),
-      emailOTP({
-        sendVerificationOTP: async ({ email, otp, type }) => {
-          console.log(`[Edgekit Auth EmailOTP] Sent to ${email} (type: ${type}): ${otp}`)
-        },
-      }),
+      ...(sendAuthEmail
+        ? [
+            magicLink({
+              sendMagicLink: async ({ email, url }) => {
+                await sendAuthEmail({
+                  to: email,
+                  subject: 'Seu link de acesso',
+                  text: `Use este link para entrar: ${url}`,
+                })
+              },
+            }),
+            emailOTP({
+              sendVerificationOTP: async ({ email, otp, type }) => {
+                await sendAuthEmail({
+                  to: email,
+                  subject: 'Seu código de verificação',
+                  text: `Seu código (${type}): ${otp}`,
+                })
+              },
+            }),
+          ]
+        : []),
     ],
     session: {
       cookieCache: {

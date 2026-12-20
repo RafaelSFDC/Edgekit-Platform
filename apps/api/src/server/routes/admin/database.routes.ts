@@ -30,6 +30,10 @@ const PROTECTED_SYSTEM_TABLES = new Set([
   'drizzle_migrations',
   'sqlite_master',
   'sqlite_sequence',
+  // Estatísticas do ANALYZE: com SQLITE_ENABLE_STAT4 guardam amostras de chaves de índice.
+  'sqlite_stat1',
+  'sqlite_stat3',
+  'sqlite_stat4',
   // Better Auth core tables: derrubá-las inutiliza a autenticação da plataforma
   'users',
   'user',
@@ -72,6 +76,9 @@ const ALLOWED_READ_PRAGMAS = new Set([
   'INDEX_INFO',
   'DATABASE_LIST',
 ])
+
+// Tabelas de metadados de schema: legíveis, mas nunca mutáveis.
+const SCHEMA_ONLY_TABLES = new Set(['sqlite_master', 'sqlite_schema', 'sqlite_sequence'])
 
 const MUTATION_KEYWORDS = new Set([
   'UPDATE',
@@ -179,6 +186,47 @@ function tokenizeSql(query: string): SqlToken[] {
   }
 
   return tokens
+}
+
+/** Nome normalizado de um token: strings têm as aspas simples externas removidas. */
+function normalizedTokenName(token: SqlToken): string {
+  if (token.type === 'string') {
+    return token.value
+      .replace(/^'/, '')
+      .replace(/'$/, '')
+      .replace(/''/g, "'")
+      .toUpperCase()
+  }
+  return token.value.toUpperCase()
+}
+
+/** Nome de tabela protegido: interno `_ek_*` ou tabela de auth/sistema. */
+function isProtectedTableName(name: string): boolean {
+  const lower = name.toLowerCase()
+  return lower.startsWith('_ek_') || PROTECTED_SYSTEM_TABLES.has(lower)
+}
+
+/**
+ * Procura menções a tabelas protegidas em QUALQUER posição do statement.
+ *
+ * Deliberadamente conservador (fail-closed): o SQLite aceita nomes de tabela
+ * entre aspas simples e dentro de parênteses (`FROM (users)`, `FROM 'users'`,
+ * `UPDATE OR IGNORE 'users'`), então uma checagem posicional é fácil de burlar.
+ * Aqui qualquer token (palavra, identificador ou string) que coincida com uma
+ * tabela protegida bloqueia o statement. A única exceção é um alias declarado
+ * com `AS`, que nunca referencia uma tabela.
+ */
+function collectProtectedMentions(tokens: SqlToken[]): string[] {
+  const mentions: string[] = []
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i]
+    if (token.type === 'punct') continue
+    const previous = tokens[i - 1]
+    if (previous?.type === 'word' && previous.value.toUpperCase() === 'AS') continue
+    const name = normalizedTokenName(token)
+    if (isProtectedTableName(name)) mentions.push(name)
+  }
+  return mentions
 }
 
 function mapSqliteTypeToTs(type: string): string {
@@ -541,6 +589,8 @@ databaseRoutes.post('/sql', requireAdminRole('admin'), async (c) => {
 
   // Normaliza via tokenizador quote-aware: strings não confundem comentários nem keywords.
   const tokens = tokenizeSql(rawQuery)
+  // Inclui strings e parênteses: o SQLite aceita FROM 'tabela' e FROM (tabela).
+  const protectedMentions = collectProtectedMentions(tokens)
   const codeTokens = tokens.filter((token) => token.type !== 'string')
   const plainWords = codeTokens
     .filter((token) => token.type === 'word')
@@ -609,12 +659,14 @@ databaseRoutes.post('/sql', requireAdminRole('admin'), async (c) => {
   const hasMutationKeyword = plainWords.some((word) => MUTATION_KEYWORDS.has(word))
 
   if (hasMutationKeyword) {
-    const hitsProtectedTable = referencedNames.some(
-      (name) =>
-        name.startsWith('_EK_') ||
-        name.startsWith('SQLITE_') ||
-        PROTECTED_SYSTEM_TABLES.has(name.toLowerCase()),
-    )
+    const hitsProtectedTable =
+      protectedMentions.length > 0 ||
+      referencedNames.some(
+        (name) =>
+          name.startsWith('_EK_') ||
+          name.startsWith('SQLITE_') ||
+          PROTECTED_SYSTEM_TABLES.has(name.toLowerCase()),
+      )
 
     if (hitsProtectedTable) {
       await auditSql(403)
@@ -632,13 +684,60 @@ databaseRoutes.post('/sql', requireAdminRole('admin'), async (c) => {
     }
   }
 
+  // ATTACH/DETACH abrem bancos/arquivos fora do escopo do D1 e VACUUM INTO grava
+  // um arquivo arbitrário no disco: sem uso legítimo no SQL Runner.
+  if (
+    firstKeyword === 'ATTACH' ||
+    firstKeyword === 'DETACH' ||
+    // ANALYZE popularia sqlite_stat* com amostras de chaves de índice de tabelas protegidas.
+    firstKeyword === 'ANALYZE' ||
+    (firstKeyword === 'VACUUM' &&
+      tokens.some((token) => normalizedTokenName(token) === 'INTO'))
+  ) {
+    await auditSql(403)
+    return c.json(
+      {
+        success: false,
+        error: {
+          code: 'FORBIDDEN_STATEMENT',
+          message: 'ATTACH, DETACH, ANALYZE e VACUUM INTO não são permitidos pelo SQL Runner.',
+        },
+      },
+      403,
+    )
+  }
+
+  const isReadOnly =
+    firstKeyword === 'SELECT' ||
+    firstKeyword === 'EXPLAIN' ||
+    firstKeyword === 'PRAGMA' ||
+    (firstKeyword === 'WITH' && !hasMutationKeyword)
+
+  // Leituras de tabelas internas (_ek_*) ou de autenticação também são bloqueadas:
+  // elas expõem segredos de webhook, hashes de senha e de chaves de API. Métricas e
+  // CRUD dessas entidades já têm endpoints dedicados no painel. service_role de
+  // backend continua liberado. Metadados de schema (sqlite_master) seguem legíveis.
+  const isServiceRole = c.get('apiKey')?.type === 'service_role'
+  const readsProtectedTable = protectedMentions.some(
+    (name) => !SCHEMA_ONLY_TABLES.has(name.toLowerCase()),
+  )
+  if (!isServiceRole && readsProtectedTable) {
+    await auditSql(403)
+    return c.json(
+      {
+        success: false,
+        error: {
+          code: 'FORBIDDEN_TABLE',
+          message:
+            'O SQL Runner não expõe tabelas internas (_ek_*) nem de autenticação. Use os endpoints dedicados do painel.',
+        },
+      },
+      403,
+    )
+  }
+
   const db = await getDb()
   try {
-    const isReadOnly =
-      firstKeyword === 'SELECT' ||
-      firstKeyword === 'EXPLAIN' ||
-      firstKeyword === 'PRAGMA' ||
-      (firstKeyword === 'WITH' && !hasMutationKeyword)
     if (isReadOnly) {
       const results = await db.all(sql.raw(rawQuery))
       await auditSql(200)

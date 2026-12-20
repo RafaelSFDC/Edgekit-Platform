@@ -23,11 +23,13 @@ function config(overrides: Partial<BucketConfig>): BucketConfig {
 }
 
 describe('Storage Access Rules', () => {
-  it('buckets não registrados usam defaults privados', () => {
+  it('buckets não registrados falham fechados (service_only)', () => {
     expect(resolveBucketConfig(null)).toEqual(UNREGISTERED_BUCKET_CONFIG)
-    expect(UNREGISTERED_BUCKET_CONFIG.readRule).toBe('authenticated')
+    expect(UNREGISTERED_BUCKET_CONFIG.readRule).toBe('service_only')
+    expect(UNREGISTERED_BUCKET_CONFIG.writeRule).toBe('service_only')
     expect(canReadBucket(resolveBucketConfig(undefined), anon)).toBe(false)
-    expect(canReadBucket(resolveBucketConfig(undefined), userA)).toBe(true)
+    expect(canReadBucket(resolveBucketConfig(undefined), userA)).toBe(false)
+    expect(canReadBucket(resolveBucketConfig(undefined), service)).toBe(true)
   })
 
   it('regra desconhecida ou vazia falha fechada como service_only', () => {

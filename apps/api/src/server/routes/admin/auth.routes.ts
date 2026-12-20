@@ -1,4 +1,5 @@
 import { Hono } from 'hono'
+import type { Context } from 'hono'
 import { count, eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { setCookie, deleteCookie, getCookie } from 'hono/cookie'
@@ -19,13 +20,58 @@ import {
   HOST_ADMIN_COOKIE_NAME,
 } from '../../auth/admin-auth'
 import { ensureDefaultKeys, validateApiKey } from '../../auth/keys'
-import { isLocalhostOrigin } from '../../auth/security'
 import { timingSafeEqualString } from '../../auth/timing'
 import { recordAudit } from '../../auth/audit'
 import { AdminSetupSchema, AdminLoginSchema } from '../../schemas'
 import { invalidateTableColumnsCache } from '../../data/access'
+import { isProductionEnvironment } from '../../errors'
 
 export const authRoutes = new Hono<AppEnv>()
+
+const ADMIN_SESSION_MAX_AGE = 60 * 60 * 24 * 7 // 7 dias
+
+/**
+ * Grava apenas UM cookie de sessão administrativa:
+ * - Em HTTPS (fora de localhost): `__Host-...` com Secure, Path=/ e sem Domain;
+ * - Em HTTP/localhost: o cookie simples, sem Secure.
+ * Nunca ambos: o cookie sem prefixo anularia a garantia do `__Host-` (que impede
+ * subdomínios de sobrescrever o cookie).
+ */
+function setAdminSessionCookie(c: Context<AppEnv>, token: string): void {
+  const url = new URL(c.req.url)
+  const hostname = url.hostname.toLowerCase()
+  const isLocalhost =
+    hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1' || hostname === '[::1]'
+  // Atrás de proxy TLS o Worker vê http:// mesmo servindo https ao cliente.
+  const isHttps = url.protocol === 'https:' || c.req.header('x-forwarded-proto') === 'https'
+
+  if (!isLocalhost && isHttps) {
+    // Remove o cookie legado sem prefixo (se existir) para não sombrear o __Host-.
+    if (getCookie(c, ADMIN_COOKIE_NAME)) {
+      deleteCookie(c, ADMIN_COOKIE_NAME, { path: '/' })
+    }
+    setCookie(c, HOST_ADMIN_COOKIE_NAME, token, {
+      httpOnly: true,
+      secure: true,
+      sameSite: 'Lax',
+      path: '/',
+      maxAge: ADMIN_SESSION_MAX_AGE,
+    })
+    return
+  }
+
+  // Em HTTP/localhost remove um eventual __Host- antigo (o middleware o prefere).
+  if (getCookie(c, HOST_ADMIN_COOKIE_NAME)) {
+    deleteCookie(c, HOST_ADMIN_COOKIE_NAME, { path: '/', secure: true })
+  }
+  setCookie(c, ADMIN_COOKIE_NAME, token, {
+    httpOnly: true,
+    secure: isHttps,
+    sameSite: 'Lax',
+    path: '/',
+    maxAge: ADMIN_SESSION_MAX_AGE,
+  })
+}
 
 // Checagem de status inicial do setup (Acesso livre)
 authRoutes.get('/setup-status', async (c) => {
@@ -100,7 +146,7 @@ authRoutes.post('/setup', async (c) => {
   }
 
   const { name, email, password, setupToken } = parsed.data
-  const isProd = bindings.ENVIRONMENT === 'production'
+  const isProd = isProductionEnvironment(bindings.ENVIRONMENT)
 
   // Se SETUP_TOKEN estiver definido nas variáveis de ambiente, exige sua validação estrita
   if (bindings.SETUP_TOKEN && bindings.SETUP_TOKEN.trim()) {
@@ -167,29 +213,7 @@ authRoutes.post('/setup', async (c) => {
       }
       const { token: sessionToken } = await createAdminSession(db, adminId, sessionMeta)
 
-      const isLocalhost =
-        isLocalhostOrigin(c.req.header('origin') || '') ||
-        c.req.url.includes('localhost') ||
-        c.req.url.includes('127.0.0.1')
-      const isHttps = c.req.url.startsWith('https://')
-
-      setCookie(c, ADMIN_COOKIE_NAME, sessionToken, {
-        httpOnly: true,
-        secure: !isLocalhost && isHttps,
-        sameSite: 'Lax',
-        path: '/',
-        maxAge: 60 * 60 * 24 * 7, // 7 dias
-      })
-
-      if (!isLocalhost && isHttps) {
-        setCookie(c, HOST_ADMIN_COOKIE_NAME, sessionToken, {
-          httpOnly: true,
-          secure: true,
-          sameSite: 'Lax',
-          path: '/',
-          maxAge: 60 * 60 * 24 * 7,
-        })
-      }
+      setAdminSessionCookie(c, sessionToken)
     } catch (sessionErr) {
       console.error('[Admin] Setup concluído, mas falhou ao criar a sessão inicial:', sessionErr)
     }
@@ -363,29 +387,7 @@ authRoutes.post('/login', async (c) => {
   }
   const { token: sessionToken } = await createAdminSession(db, admin.id, sessionMeta)
 
-  const isLocalhost =
-    isLocalhostOrigin(c.req.header('origin') || '') ||
-    c.req.url.includes('localhost') ||
-    c.req.url.includes('127.0.0.1')
-  const isHttps = c.req.url.startsWith('https://')
-
-  setCookie(c, ADMIN_COOKIE_NAME, sessionToken, {
-    httpOnly: true,
-    secure: !isLocalhost && isHttps,
-    sameSite: 'Lax',
-    path: '/',
-    maxAge: 60 * 60 * 24 * 7, // 7 dias
-  })
-
-  if (!isLocalhost && isHttps) {
-    setCookie(c, HOST_ADMIN_COOKIE_NAME, sessionToken, {
-      httpOnly: true,
-      secure: true,
-      sameSite: 'Lax',
-      path: '/',
-      maxAge: 60 * 60 * 24 * 7,
-    })
-  }
+  setAdminSessionCookie(c, sessionToken)
 
   await recordAudit(c, {
     action: 'admin.login',
@@ -411,7 +413,8 @@ authRoutes.post('/login', async (c) => {
 // Logout Administrativo
 authRoutes.post('/logout', async (c) => {
   const db = await getDb()
-  const token = getCookie(c, HOST_ADMIN_COOKIE_NAME) || getCookie(c, ADMIN_COOKIE_NAME)
+  const hostToken = getCookie(c, HOST_ADMIN_COOKIE_NAME)
+  const plainToken = getCookie(c, ADMIN_COOKIE_NAME)
 
   await recordAudit(c, {
     action: 'admin.logout',
@@ -419,11 +422,13 @@ authRoutes.post('/logout', async (c) => {
     entityId: c.get('admin')?.id ?? null,
   })
 
-  if (token) {
+  // Revoga todas as sessões presentes: um deploy antigo pode ter deixado os dois cookies.
+  for (const token of new Set([hostToken, plainToken].filter((value): value is string => Boolean(value)))) {
     await revokeAdminSession(db, token)
   }
   deleteCookie(c, ADMIN_COOKIE_NAME, { path: '/' })
-  deleteCookie(c, HOST_ADMIN_COOKIE_NAME, { path: '/' })
+  // __Host- exige Secure também na remoção, senão o navegador ignora o Set-Cookie.
+  deleteCookie(c, HOST_ADMIN_COOKIE_NAME, { path: '/', secure: true })
   return c.json({ success: true, message: 'Sessão administrativa encerrada com sucesso.' })
 })
 

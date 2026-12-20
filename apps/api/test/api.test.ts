@@ -2434,6 +2434,72 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       expect(json.rows[0].ok).toBe(1)
     })
 
+    it('SQL Runner: bloqueia LEITURA de tabelas internas (_ek_*) e de auth, inclusive entre aspas simples', async () => {
+      const runSql = (query: string) =>
+        app.request('/api/v1/admin/sql', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+          body: JSON.stringify({ query }),
+        })
+
+      for (const query of [
+        'SELECT * FROM _ek_api_keys',
+        "SELECT * FROM 'users'",
+        "SELECT * FROM main.'_ek_webhooks'",
+        'SELECT * FROM articles, _ek_settings',
+        'WITH x AS (SELECT * FROM accounts) SELECT * FROM x',
+        // Formas que o SQLite aceita e que uma checagem posicional ingênua deixaria passar:
+        'SELECT * FROM (users)',
+        "SELECT * FROM ('_ek_api_keys')",
+        'SELECT * FROM t JOIN s, users',
+        'SELECT * FROM (SELECT 1), users',
+        "SELECT * FROM t WHERE name = 'users'",
+      ]) {
+        const res = await runSql(query)
+        expect(res.status, query).toBe(403)
+        const json: any = await res.json()
+        expect(json.error.code, query).toBe('FORBIDDEN_TABLE')
+      }
+
+      // Uma coluna/alias com nome de tabela de auth declarada via AS não é tabela.
+      const aliasRes = await runSql('SELECT 1 AS session')
+      expect(aliasRes.status).toBe(200)
+
+      // Metadados de schema continuam legíveis.
+      const schemaRes = await runSql('SELECT name FROM sqlite_master LIMIT 1')
+      expect(schemaRes.status).toBe(200)
+    })
+
+    it('SQL Runner: bloqueia mutação com identificador entre aspas simples e conflito OR', async () => {
+      for (const query of [
+        "UPDATE OR IGNORE 'users' SET name = 'x'",
+        "DELETE FROM '_ek_admins'",
+        "CREATE INDEX idx_users ON 'users'(id)",
+      ]) {
+        const res = await app.request('/api/v1/admin/sql', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+          body: JSON.stringify({ query }),
+        })
+        expect(res.status, query).toBe(403)
+        const json: any = await res.json()
+        expect(json.error.code, query).toBe('FORBIDDEN_MUTATION')
+      }
+    })
+
+    it('SQL Runner: bloqueia ATTACH, DETACH, ANALYZE e VACUUM INTO', async () => {
+      for (const query of ["ATTACH DATABASE 'outro.db' AS outro", "DETACH DATABASE outro", 'ANALYZE', "VACUUM INTO 'dump.db'"]) {
+        const res = await app.request('/api/v1/admin/sql', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+          body: JSON.stringify({ query }),
+        })
+        expect(res.status, query).toBe(403)
+        const json: any = await res.json()
+        expect(json.error.code, query).toBe('FORBIDDEN_STATEMENT')
+      }
+    })
+
     it('DDL: rejeita DEFAULT com conteúdo SQL arbitrário', async () => {
       const res = await app.request('/api/v1/admin/tables', {
         method: 'POST',
@@ -4274,6 +4340,69 @@ describe('Servidor MCP (Streamable HTTP)', () => {
     })
     expect(write.result.isError).toBe(true)
     expect(write.result.content[0].text).toContain('não permite mutações')
+  })
+
+  it('viewer NÃO pode criar nem alterar buckets de storage (apenas admin+)', async () => {
+    const createViewer = await app.request('/api/v1/admin/members', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({
+        name: 'Viewer Storage',
+        email: 'viewer-storage@edgekit.dev',
+        password: 'senha-viewer-123',
+        role: 'viewer',
+      }),
+    })
+    expect(createViewer.status).toBe(201)
+
+    const login = await app.request('/api/v1/admin/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'viewer-storage@edgekit.dev', password: 'senha-viewer-123' }),
+    })
+    expect(login.status).toBe(200)
+
+    // Em http/localhost apenas o cookie simples é gravado (nunca __Host- nem ambos).
+    const setCookies: string[] = (login.headers as any).getSetCookie?.() ?? []
+    const sessionCookies = setCookies.filter((value) => value.startsWith('edgekit_admin_session='))
+    expect(sessionCookies).toHaveLength(1)
+    expect(setCookies.some((value) => value.startsWith('__Host-'))).toBe(false)
+    const viewerCookie = sessionCookies[0].split(';')[0]
+
+    const list = await app.request('/api/v1/storage/buckets', { headers: { Cookie: viewerCookie } })
+    expect(list.status).toBe(200)
+
+    const createBucket = await app.request('/api/v1/storage/buckets', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: viewerCookie },
+      body: JSON.stringify({ name: 'viewer_bucket' }),
+    })
+    expect(createBucket.status).toBe(403)
+    expect((await createBucket.json() as any).error.code).toBe('FORBIDDEN_ROLE')
+
+    const updateBucket = await app.request('/api/v1/storage/buckets/default', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: viewerCookie },
+      body: JSON.stringify({ readRule: 'public' }),
+    })
+    expect(updateBucket.status).toBe(403)
+
+    // Em HTTPS o cookie de sessão é apenas o __Host- (Secure, Path=/, sem Domain)
+    // e o cookie legado sem prefixo é apenas removido (Max-Age=0).
+    const httpsLogin = await app.request('https://app.example.com/api/v1/admin/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'viewer-storage@edgekit.dev', password: 'senha-viewer-123' }),
+    })
+    expect(httpsLogin.status).toBe(200)
+    const httpsCookies: string[] = (httpsLogin.headers as any).getSetCookie?.() ?? []
+    const hostCookie = httpsCookies.find((value) => value.startsWith('__Host-edgekit_admin_session='))
+    expect(hostCookie).toBeTruthy()
+    expect(hostCookie).toMatch(/Secure/i)
+    expect(hostCookie).toMatch(/Path=\//i)
+    expect(hostCookie).not.toMatch(/Domain=/i)
+    const plainCookies = httpsCookies.filter((value) => value.startsWith('edgekit_admin_session='))
+    expect(plainCookies.every((value) => /Max-Age=0/i.test(value))).toBe(true)
   })
 
   it('ENABLE_MCP=false desabilita a rota', async () => {

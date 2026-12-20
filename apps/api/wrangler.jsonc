@@ -15,6 +15,9 @@
   // Transformação de imagem sob demanda (GET /api/v1/storage/:bucket/file/*?w=&h=&format=).
   // Requer o produto Cloudflare Images habilitado; sem o binding a rota responde 501.
   // "images": { "binding": "IMAGES" },
+  // Envio de e-mail para magic link / OTP (opcional). Requer EMAIL_FROM verificado.
+  // Sem o binding, os fluxos de magic link/OTP ficam desabilitados (nunca logam segredos).
+  // "send_email": [{ "name": "SEND_EMAIL" }],
   // Observabilidade no dashboard da Cloudflare (Workers Logs). Mantém 100% dos logs.
   "observability": {
     "enabled": true,

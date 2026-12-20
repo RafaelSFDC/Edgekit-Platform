@@ -19,10 +19,12 @@ export interface StorageObjectSubject {
 
 export type StorageCaller = RequestCaller
 
+// Deny-by-default: um bucket não registrado não é acessível por usuários comuns.
+// O operador precisa registrar o bucket (e definir readRule/writeRule) para abri-lo.
 export const UNREGISTERED_BUCKET_CONFIG: BucketConfig = {
   isPublic: false,
-  readRule: 'authenticated',
-  writeRule: 'authenticated',
+  readRule: 'service_only',
+  writeRule: 'service_only',
 }
 
 const KNOWN_RULES: StorageRule[] = ['public', 'authenticated', 'owner', 'service_only']
@@ -48,8 +50,9 @@ export function resolveBucketConfig(bucket: {
 
   return {
     isPublic: Boolean(bucket.isPublic),
-    readRule: normalizeStorageRule(bucket.readRule, 'authenticated'),
-    writeRule: normalizeStorageRule(bucket.writeRule, 'authenticated'),
+    // Deny-by-default também para regras nulas: o operador precisa escolher explicitamente.
+    readRule: normalizeStorageRule(bucket.readRule, 'service_only'),
+    writeRule: normalizeStorageRule(bucket.writeRule, 'service_only'),
   }
 }
 

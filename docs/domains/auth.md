@@ -71,7 +71,7 @@ A camada de autenticação para as aplicações do desenvolvedor é alimentada p
 ### 4.1. Plugins Ativados Nativamente
 * **`bearer()`:** Permite que clientes mobile e SPAs autentiquem via cabeçalho HTTP padrão `Authorization: Bearer <session_token>`.
 * **`twoFactor()`:** Suporte completo a 2FA (TOTP via Google Authenticator e códigos de backup).
-* **`magicLink()` & `emailOTP()`:** Login moderno sem senha via links e códigos de verificação.
+* **`magicLink()` & `emailOTP()`:** Login moderno sem senha via links e códigos de verificação. Só são registrados quando há um binding `SEND_EMAIL` (Cloudflare Email Workers) e um `EMAIL_FROM` verificado; sem isso os fluxos ficam desabilitados e nenhum link/código é gravado em log.
 * **`admin()`:** Ferramentas de gestão de usuários (bloqueio, impersonação, atribuição de roles).
 * **`organization()` (Opt-in B2B):** Suporte nativo a múltiplos times, papéis e convites de membros.
 

@@ -33,6 +33,18 @@ export interface AppBindings {
   GOOGLE_CLIENT_SECRET?: string
   GITHUB_CLIENT_ID?: string
   GITHUB_CLIENT_SECRET?: string
+  /** Binding de envio de e-mail (Cloudflare Email Workers, `send_email`). Habilita magic link/OTP. */
+  SEND_EMAIL?: {
+    send: (message: {
+      from: string
+      to: string
+      subject: string
+      text?: string
+      html?: string
+    }) => Promise<unknown>
+  }
+  /** Remetente verificado usado com `SEND_EMAIL`. */
+  EMAIL_FROM?: string
   [key: string]: unknown
 }
 
@@ -90,7 +102,11 @@ async function loadProcessBindings(): Promise<AppBindings> {
   const serviceRoleKey = process.env.EDGEKIT_SERVICE_ROLE_KEY || process.env.EDGEKIT_APP_SECRET
 
   return {
-    ENVIRONMENT: process.env.ENVIRONMENT || 'development',
+    // Sem ENVIRONMENT explícito, NODE_ENV=production (deploy Node/self-hosted) conta
+    // como produção; caso contrário, desenvolvimento local.
+    ENVIRONMENT:
+      process.env.ENVIRONMENT ||
+      (process.env.NODE_ENV === 'production' ? 'production' : 'development'),
     BETTER_AUTH_SECRET: process.env.BETTER_AUTH_SECRET,
     SETUP_TOKEN: process.env.SETUP_TOKEN,
     EDGEKIT_ANON_KEY: anonKey,
@@ -107,6 +123,7 @@ async function loadProcessBindings(): Promise<AppBindings> {
     GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET,
     GITHUB_CLIENT_ID: process.env.GITHUB_CLIENT_ID,
     GITHUB_CLIENT_SECRET: process.env.GITHUB_CLIENT_SECRET,
+    EMAIL_FROM: process.env.EMAIL_FROM,
   }
 }
 
