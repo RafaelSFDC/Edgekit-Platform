@@ -18,6 +18,7 @@ import { storageRoutes } from './routes/storage.routes'
 import { realtimeRoutes } from './routes/realtime.routes'
 import { functionsRoutes } from './routes/functions.routes'
 import { adminRoutes } from './routes/admin.routes'
+import { mcpRoutes } from './routes/mcp.routes'
 import { webhookRoutes } from './routes/webhook.routes'
 
 export const app = new Hono<AppEnv>()
@@ -65,6 +66,7 @@ app.use('/api/v1/realtime/*', rateLimit({ name: 'realtime', limit: 120, windowSe
 app.use('/api/v1/storage/:bucket/upload', rateLimit({ name: 'storage-upload', limit: 60, windowSeconds: 60 }))
 app.use('/api/v1/storage/:bucket/signed-url', rateLimit({ name: 'storage-signed-url', limit: 60, windowSeconds: 60 }))
 app.use('/api/v1/webhooks/:id/test', rateLimit({ name: 'webhook-test', limit: 30, windowSeconds: 60 }))
+app.use('/api/v1/mcp', rateLimit({ name: 'mcp', limit: 120, windowSeconds: 60 }))
 
 // Auditoria de mutações administrativas (após identidade)
 app.use('/api/v1/admin/*', auditMutations())
@@ -301,6 +303,7 @@ app.route('/api/v1/realtime', realtimeRoutes)
 app.route('/api/v1/webhooks', webhookRoutes)
 app.route('/api/v1/functions', functionsRoutes)
 app.route('/api/v1/admin', adminRoutes)
+app.route('/api/v1/mcp', mcpRoutes)
 
 // 6. Tratamento de Erros e Rotas Não Encontradas
 app.notFound((c) => {

@@ -24,6 +24,8 @@ export interface AppBindings {
   ENABLE_DYNAMIC_WORKERS?: 'true' | 'false' | string
   /** Workers Images API (transformação de imagem no storage). Opcional. */
   IMAGES?: ImagesBinding
+  /** Servidor MCP em /api/v1/mcp (padrão: habilitado; "false" desabilita). */
+  ENABLE_MCP?: 'true' | 'false' | string
   AUTO_MIGRATE?: 'true' | 'false' | string
   DATABASE_URL?: string
   LOCAL_STORAGE_PATH?: string

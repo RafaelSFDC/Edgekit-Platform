@@ -3987,4 +3987,311 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       }
     })
   })
+
+describe('Servidor MCP (Streamable HTTP)', () => {
+  const mcpHeaders = () => ({
+    'Content-Type': 'application/json',
+    Accept: 'application/json, text/event-stream',
+    Cookie: adminCookie,
+  })
+
+  async function readMcpJson(res: Response): Promise<any> {
+    const text = await res.text()
+    if ((res.headers.get('content-type') || '').includes('text/event-stream')) {
+      const line = text.split('\n').find((l) => l.startsWith('data: '))
+      return line ? JSON.parse(line.slice(6)) : null
+    }
+    return text ? JSON.parse(text) : null
+  }
+
+  async function mcpRequest(body: any) {
+    const res = await app.request('/api/v1/mcp', {
+      method: 'POST',
+      headers: mcpHeaders(),
+      body: JSON.stringify(body),
+    })
+    return { res, json: await readMcpJson(res) }
+  }
+
+  it('initialize anuncia as capacidades de tools', async () => {
+    const { res, json } = await mcpRequest({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: {
+        protocolVersion: '2025-06-18',
+        capabilities: {},
+        clientInfo: { name: 'vitest', version: '1.0.0' },
+      },
+    })
+
+    expect(res.status).toBe(200)
+    expect(json.result.serverInfo.name).toBe('edgekit-platform')
+    expect(json.result.capabilities.tools).toBeDefined()
+  })
+
+  it('tools/list expõe as ferramentas registradas com JSON Schema', async () => {
+    const { json } = await mcpRequest({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} })
+    const names = json.result.tools.map((tool: any) => tool.name).sort()
+    expect(names).toEqual([
+      'delete_row',
+      'describe_table',
+      'insert_row',
+      'list_storage_files',
+      'list_tables',
+      'platform_stats',
+      'query_rows',
+      'update_row',
+    ])
+
+    const queryTool = json.result.tools.find((tool: any) => tool.name === 'query_rows')
+    expect(queryTool.inputSchema.type).toBe('object')
+    expect(queryTool.annotations?.readOnlyHint).toBe(true)
+  })
+
+  it('tools/call list_tables devolve as tabelas e marca as bloqueadas', async () => {
+    const { json } = await mcpRequest({
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'tools/call',
+      params: { name: 'list_tables', arguments: {} },
+    })
+    const payload = JSON.parse(json.result.content[0].text)
+    expect(payload.some((entry: any) => entry.name === 'users')).toBe(true)
+    expect(payload.find((entry: any) => entry.name === '_ek_admins')?.blocked).toBe(true)
+  })
+
+  it('tools/call em tabela bloqueada retorna erro de ferramenta', async () => {
+    const { json } = await mcpRequest({
+      jsonrpc: '2.0',
+      id: 4,
+      method: 'tools/call',
+      params: { name: 'describe_table', arguments: { table: '_ek_admins' } },
+    })
+    expect(json.result.isError).toBe(true)
+    expect(json.result.content[0].text).toContain('credenciais')
+  })
+
+  it('tools/call query_rows valida colunas e devolve linhas', async () => {
+    const bad = await mcpRequest({
+      jsonrpc: '2.0',
+      id: 5,
+      method: 'tools/call',
+      params: {
+        name: 'query_rows',
+        arguments: { table: 'users', where: [{ field: 'id; DROP TABLE users', op: 'eq', value: 'x' }] },
+      },
+    })
+    expect(bad.json.result.isError).toBe(true)
+
+    const good = await mcpRequest({
+      jsonrpc: '2.0',
+      id: 6,
+      method: 'tools/call',
+      params: { name: 'query_rows', arguments: { table: 'users', select: ['id', 'email'], limit: 5 } },
+    })
+    const payload = JSON.parse(good.json.result.content[0].text)
+    expect(payload.rows.length).toBeGreaterThan(0)
+    expect(Object.keys(payload.rows[0])).toEqual(['id', 'email'])
+  })
+
+  it('mutação via MCP é permitida para admin, auditada, e exige autenticação', async () => {
+    const runAdminSql = (query: string) =>
+      app.request('/api/v1/admin/sql', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({ query }),
+      })
+
+    const create = await runAdminSql('CREATE TABLE mcp_scratch (id TEXT PRIMARY KEY, name TEXT, qty INTEGER)')
+    expect(create.status).toBe(200)
+
+    try {
+      const insert = await mcpRequest({
+        jsonrpc: '2.0',
+        id: 7,
+        method: 'tools/call',
+        params: {
+          name: 'insert_row',
+          arguments: { table: 'mcp_scratch', data: { id: 'row_1', name: 'alpha', qty: 3 } },
+        },
+      })
+      expect(JSON.parse(insert.json.result.content[0].text).id).toBe('row_1')
+
+      const update = await mcpRequest({
+        jsonrpc: '2.0',
+        id: 8,
+        method: 'tools/call',
+        params: {
+          name: 'update_row',
+          arguments: { table: 'mcp_scratch', id: 'row_1', data: { name: 'beta', qty: 5 } },
+        },
+      })
+      const updated = JSON.parse(update.json.result.content[0].text)
+      expect(updated).toMatchObject({ id: 'row_1', name: 'beta', qty: 5 })
+
+      const filtered = await mcpRequest({
+        jsonrpc: '2.0',
+        id: 9,
+        method: 'tools/call',
+        params: {
+          name: 'query_rows',
+          arguments: { table: 'mcp_scratch', where: [{ field: 'qty', op: 'gt', value: 4 }] },
+        },
+      })
+      expect(JSON.parse(filtered.json.result.content[0].text).rows).toHaveLength(1)
+
+      // in com array real (não o array serializado como JSON)
+      const inFilter = await mcpRequest({
+        jsonrpc: '2.0',
+        id: 12,
+        method: 'tools/call',
+        params: {
+          name: 'query_rows',
+          arguments: { table: 'mcp_scratch', where: [{ field: 'qty', op: 'in', value: [3, 5] }] },
+        },
+      })
+      expect(JSON.parse(inFilter.json.result.content[0].text).rows).toHaveLength(1)
+
+      const del = await mcpRequest({
+        jsonrpc: '2.0',
+        id: 10,
+        method: 'tools/call',
+        params: { name: 'delete_row', arguments: { table: 'mcp_scratch', id: 'row_1' } },
+      })
+      expect(JSON.parse(del.json.result.content[0].text).id).toBe('row_1')
+
+      const db = await getDb()
+      const audit = await db
+        .select()
+        .from(ekAuditLogs)
+        .where(eq(ekAuditLogs.entity, 'mcp_scratch'))
+        .all()
+      expect(audit.map((entry) => entry.action).sort()).toEqual(['mcp.delete', 'mcp.insert', 'mcp.update'])
+    } finally {
+      await runAdminSql('DROP TABLE mcp_scratch')
+    }
+
+    // Sem credenciais o guard administrativo barra antes do MCP
+    const unauth = await app.request('/api/v1/mcp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 11, method: 'tools/list' }),
+    })
+    expect(unauth.status).toBe(403)
+  })
+
+  it('query_rows recusa tabelas internas da plataforma e de credenciais', async () => {
+    for (const table of ['_ek_webhooks', '_ek_settings', '_ek_admins', 'accounts', 'sqlite_master']) {
+      const { json } = await mcpRequest({
+        jsonrpc: '2.0',
+        id: 20,
+        method: 'tools/call',
+        params: { name: 'query_rows', arguments: { table } },
+      })
+      expect(json.result.isError, table).toBe(true)
+    }
+  })
+
+  it('preserva o casing real das colunas em insert e query', async () => {
+    const runAdminSql = (query: string) =>
+      app.request('/api/v1/admin/sql', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({ query }),
+      })
+
+    const create = await runAdminSql('CREATE TABLE mcp_casing (id TEXT PRIMARY KEY, "createdAt" INTEGER, name TEXT)')
+    expect(create.status).toBe(200)
+
+    try {
+      const insert = await mcpRequest({
+        jsonrpc: '2.0',
+        id: 21,
+        method: 'tools/call',
+        params: {
+          name: 'insert_row',
+          arguments: { table: 'mcp_casing', data: { id: 'c1', createdAt: 123, name: 'x' } },
+        },
+      })
+      // Sem o mapeamento para o nome real, o valor iria para a coluna errada/NULL
+      expect(JSON.parse(insert.json.result.content[0].text).createdAt).toBe(123)
+
+      const query = await mcpRequest({
+        jsonrpc: '2.0',
+        id: 22,
+        method: 'tools/call',
+        params: { name: 'query_rows', arguments: { table: 'mcp_casing', select: ['createdAt'] } },
+      })
+      const payload = JSON.parse(query.json.result.content[0].text)
+      expect(Object.keys(payload.rows[0])).toEqual(['createdAt'])
+      expect(payload.rows[0].createdAt).toBe(123)
+    } finally {
+      await runAdminSql('DROP TABLE mcp_casing')
+    }
+  })
+
+  it('viewer consegue ler mas não mutar via MCP', async () => {
+    const createViewer = await app.request('/api/v1/admin/members', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({
+        name: 'Viewer',
+        email: 'viewer@edgekit.dev',
+        password: 'senha-viewer-123',
+        role: 'viewer',
+      }),
+    })
+    expect(createViewer.status).toBe(201)
+
+    const login = await app.request('/api/v1/admin/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'viewer@edgekit.dev', password: 'senha-viewer-123' }),
+    })
+    expect(login.status).toBe(200)
+    const viewerCookie = login.headers.get('set-cookie')?.split(';')[0] || ''
+
+    const mcpAsViewer = async (params: any) => {
+      const res = await app.request('/api/v1/mcp', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+          Cookie: viewerCookie,
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 30, method: 'tools/call', params }),
+      })
+      return readMcpJson(res)
+    }
+
+    const read = await mcpAsViewer({ name: 'platform_stats', arguments: {} })
+    expect(read.result.isError).toBeUndefined()
+
+    const write = await mcpAsViewer({
+      name: 'insert_row',
+      arguments: { table: 'mcp_scratch', data: { id: 'x' } },
+    })
+    expect(write.result.isError).toBe(true)
+    expect(write.result.content[0].text).toContain('não permite mutações')
+  })
+
+  it('ENABLE_MCP=false desabilita a rota', async () => {
+    const res = await app.request(
+      '/api/v1/mcp',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+          Cookie: adminCookie,
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 31, method: 'tools/list' }),
+      },
+      { ENABLE_MCP: 'false' } as any,
+    )
+    expect(res.status).toBe(404)
+    expect((await res.json() as any).error.code).toBe('MCP_DISABLED')
+  })
+})
 })

@@ -139,3 +139,35 @@ pnpm db:types
 ### 2.3. Fluxo de Deploy em 1 Comando
 - Produção: `pnpm deploy` (compila o SPA do Dashboard em Static Assets e publica o Worker na Cloudflare).
 - Staging / Testes: `pnpm deploy --env staging`.
+
+---
+
+## 3. Servidor MCP (Model Context Protocol)
+
+O Worker expõe um servidor MCP sobre **Streamable HTTP** (stateless) em `POST /api/v1/mcp`, para que agentes de IA (Claude, IDEs, orquestradores) consultem e operem a plataforma com ferramentas tipadas.
+
+### 3.1. Autenticação e Permissões
+* Exige **sessão administrativa do painel** (cookie) ou **`service_role_key`** no header `apikey` - o mesmo guard das rotas `/admin`.
+* Ferramentas de leitura: qualquer papel administrativo (`viewer`+).
+* Ferramentas de mutação: `service_role` ou papel `developer`+.
+* Toda mutação via MCP gera evento de auditoria (`mcp.insert`, `mcp.update`, `mcp.delete`) em `_ek_audit_logs`.
+* Desabilitável com `ENABLE_MCP=false` (variável de ambiente do Worker).
+
+### 3.2. Ferramentas
+| Ferramenta | Tipo | Descrição |
+| :--- | :--- | :--- |
+| `list_tables` | leitura | Tabelas do D1, marcando tabelas de plataforma e bloqueadas |
+| `describe_table` | leitura | Colunas, `CREATE TABLE` original e política de acesso |
+| `query_rows` | leitura | Consulta com colunas, filtros, ordenação e paginação (máx. 200) |
+| `insert_row` | escrita | Insere uma linha e retorna o registro |
+| `update_row` | escrita | Atualiza por `id` (o `id` não pode ser alterado) |
+| `delete_row` | escrita | Exclui por `id` |
+| `platform_stats` | leitura | Contagens de usuários, buckets, arquivos e tabelas |
+| `list_storage_files` | leitura | Metadados dos arquivos registrados em `_ek_storage_objects` (paginado, sem conteúdo) |
+
+### 3.3. Limites de Segurança
+* **Leitura:** permitida em tabelas de negócio e nas tabelas do Better Auth sem material de credencial (ex.: `users`, `organizations`, `members`). Bloqueadas: todas as tabelas internas `_ek_*` (segredos de webhook, chaves, sessões, políticas, configurações, auditoria), `accounts`, `sessions`, `verifications`, `two_factors`, `passkeys`, `jwks` e `sqlite_master`/`sqlite_sequence`.
+* **Escrita:** apenas em tabelas de negócio - nunca `_ek_*` nem tabelas gerenciadas pelo auth (`users`, `organizations`, `members`, `invitations`), que devem passar pelo painel.
+* Nomes de tabela e coluna são validados contra a introspecção real antes de qualquer query (preservando o casing do schema); valores são sempre parametrizados.
+* Booleanos e objetos JSON do agente são normalizados para o que o SQLite aceita (0/1 e JSON textual).
+* Rate limit de 120 requisições/min.
