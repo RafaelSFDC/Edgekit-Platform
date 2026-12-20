@@ -38,15 +38,30 @@ export interface PolicyEvaluationResult {
 
 const SAFE_IDENTIFIER = /^[a-zA-Z0-9_]+$/
 
+const VALID_CONDITION_OPS = new Set([
+  'eq',
+  'neq',
+  'gt',
+  'gte',
+  'lt',
+  'lte',
+  'like',
+  'in',
+  'is_null',
+  'is_not_null',
+])
+
 /**
- * Compila condições declarativas estruturadas em SQL parametrizado seguro
+ * Compila condições declarativas estruturadas em SQL parametrizado seguro.
+ * Qualquer condição inválida invalida a regra inteira (fail closed): descartá-la
+ * silenciosamente enfraqueceria um AND e ampliaria o acesso.
  */
 export function compileDeclarativeConditions(
   conditions: DeclarativeCondition[],
   operator: 'and' | 'or',
   context: AppVariables,
 ): SQL | null {
-  if (!conditions || conditions.length === 0) return null
+  if (!Array.isArray(conditions) || conditions.length === 0) return null
 
   const clauses: SQL[] = []
   const authId = context.user?.id || ''
@@ -58,7 +73,9 @@ export function compileDeclarativeConditions(
     ''
 
   for (const cond of conditions) {
-    if (!cond.field || !SAFE_IDENTIFIER.test(cond.field)) continue
+    if (!cond || typeof cond !== 'object' || Array.isArray(cond)) return null
+    if (typeof cond.field !== 'string' || !SAFE_IDENTIFIER.test(cond.field)) return null
+    if (!VALID_CONDITION_OPS.has(cond.op)) return null
 
     const col = sql.raw(`\`${cond.field}\``)
     let val = cond.value
@@ -254,72 +271,45 @@ export function evaluateTablePolicy(
     }
   }
 
-  // 6. Regra Customizada Declarativa ou Expressão Segura
-  if (rule === 'custom_sql' && policy.customRule) {
-    const rawExpression = policy.customRule.trim()
+  // 6. Regra Customizada Declarativa (JSON seguro)
+  // Expressões SQL em texto livre foram desativadas: só o construtor declarativo
+  // é aceito, e todo valor é parametrizado pelo Drizzle.
+  if (rule === 'custom_sql') {
+    const rawExpression = (policy.customRule || '').trim()
 
-    // A) Suporte ao Construtor Declarativo Estruturado (JSON seguro)
-    if (rawExpression.startsWith('{')) {
-      try {
-        const parsedRule: DeclarativeRule = JSON.parse(rawExpression)
-        const compiled = compileDeclarativeConditions(
-          parsedRule.conditions,
-          parsedRule.operator || 'and',
-          context,
-        )
-        if (compiled) {
-          return {
-            allowed: true,
-            whereCondition: compiled,
-          }
-        }
-      } catch {
-        // Fallback para avaliação padrão se parse falhar
-      }
-    }
-
-    // B) Guardrails rigorosos contra SQL Injection em texto bruto
-    if (
-      rawExpression.includes(';') ||
-      rawExpression.includes('--') ||
-      rawExpression.includes('/*') ||
-      rawExpression.includes('*/') ||
-      /\b(ATTACH|DETACH|PRAGMA)\b/i.test(rawExpression)
-    ) {
+    if (!rawExpression.startsWith('{')) {
       return {
         allowed: false,
-        error: `Acesso negado: a expressão custom_sql da tabela "${tableName}" contém caracteres ou palavras-chave proibidas (; , --, /*, PRAGMA).`,
+        error: `Acesso negado: a regra custom_sql da tabela "${tableName}" deve ser declarativa (JSON). Expressões SQL em texto livre não são aceitas.`,
       }
     }
 
-    // Compilação 100% parametrizada (Prepared Statements posicionais sem interpolação de strings)
-    const authId = context.user?.id || ''
-    const authRole = context.user?.role || context.role || 'anon'
-    const authOrgId =
-      context.session?.activeOrganizationId ||
-      context.user?.activeOrganizationId ||
-      context.user?.organizationId ||
-      ''
-
-    const parts = rawExpression.split(/(@auth\.id|@auth\.role|@auth\.org_id)/g)
-    const sqlParts: SQL[] = []
-    for (const part of parts) {
-      if (part === '@auth.id') {
-        sqlParts.push(sql`${authId}`)
-      } else if (part === '@auth.role') {
-        sqlParts.push(sql`${authRole}`)
-      } else if (part === '@auth.org_id') {
-        sqlParts.push(sql`${authOrgId}`)
-      } else if (part.length > 0) {
-        sqlParts.push(sql.raw(part))
+    let parsedRule: DeclarativeRule
+    try {
+      parsedRule = JSON.parse(rawExpression)
+    } catch {
+      return {
+        allowed: false,
+        error: `Acesso negado: a regra custom_sql da tabela "${tableName}" contém JSON inválido.`,
       }
     }
 
-    const processedCondition = sql`(${sql.join(sqlParts, sql.raw(''))})`
+    const compiled = compileDeclarativeConditions(
+      parsedRule?.conditions,
+      parsedRule?.operator === 'or' ? 'or' : 'and',
+      context,
+    )
+
+    if (!compiled) {
+      return {
+        allowed: false,
+        error: `Acesso negado: a regra custom_sql da tabela "${tableName}" não possui condições válidas.`,
+      }
+    }
 
     return {
       allowed: true,
-      whereCondition: processedCondition,
+      whereCondition: compiled,
     }
   }
 

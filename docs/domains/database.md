@@ -58,10 +58,18 @@ Qualquer tabela recém-criada nasce **fechada por padrão**. Nenhuma requisiçã
   ```
   No caso de `INSERT`, o motor injeta automaticamente o `auth.id` na coluna de dono se o payload não fornecer.
 * **`org_member`:** Permite a operação se a coluna de dono bater com o ID da organização ativa da sessão (`auth.activeOrganizationId`).
-* **`custom_sql`:** Expressões SQL dinâmicas com interpolação segura de variáveis:
-  - `@auth.id`: Substituído pelo ID do usuário autenticado.
-  - `@auth.role`: Substituído pelo papel do usuário.
-  - `@auth.email`: Substituído pelo e-mail do usuário.
+* **`custom_sql`:** Regra declarativa em JSON (construtor de condições), compilada em SQL parametrizado. Tokens aceitos nos valores: `@auth.id`, `@auth.role` e `@auth.org_id`. Expressões SQL em texto livre não são aceitas.
+  ```json
+  {
+    "type": "declarative",
+    "operator": "and",
+    "conditions": [
+      { "field": "author_id", "op": "eq", "value": "@auth.id" },
+      { "field": "status", "op": "eq", "value": "published" }
+    ]
+  }
+  ```
+  Políticas antigas gravadas como SQL em texto livre passam a ser negadas (403) até serem recriadas no construtor declarativo.
 
 ---
 

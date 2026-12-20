@@ -121,6 +121,24 @@ export const PolicyRuleTypeSchema = z.enum([
   'custom_sql',
 ])
 
+const ScalarConditionValueSchema = z.union([z.string(), z.number(), z.boolean(), z.null()])
+
+export const DeclarativeConditionSchema = z.object({
+  field: z.string().regex(SAFE_IDENTIFIER, 'Identificador de campo inválido na condição'),
+  op: z.enum(['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'like', 'in', 'is_null', 'is_not_null']),
+  value: z.union([ScalarConditionValueSchema, z.array(ScalarConditionValueSchema)]).optional(),
+})
+
+export const DeclarativeRuleSchema = z.object({
+  type: z.literal('declarative').optional(),
+  operator: z.enum(['and', 'or']).optional(),
+  conditions: z
+    .array(DeclarativeConditionSchema)
+    .min(1, 'Informe pelo menos uma condição declarativa.'),
+})
+
+export type DeclarativeRuleInput = z.infer<typeof DeclarativeRuleSchema>
+
 export const TablePolicyUpdateSchema = z.object({
   rlsEnabled: z.boolean().optional(),
   selectRule: PolicyRuleTypeSchema.optional(),

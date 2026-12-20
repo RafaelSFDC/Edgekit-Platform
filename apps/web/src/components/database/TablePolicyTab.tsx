@@ -162,7 +162,7 @@ export const TablePolicyTab: React.FC<TablePolicyTabProps> = ({
             operator: conditionOperator,
             conditions: conditions.filter((c) => c.field.trim().length > 0),
           })
-        : initialPolicy?.customRule || null;
+        : undefined;
 
       await onSavePolicy({
         tableName,

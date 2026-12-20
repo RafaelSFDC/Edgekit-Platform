@@ -389,6 +389,53 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       expect(Array.isArray(result.data)).toBe(true)
     })
 
+    it('Admin API recusa regra custom_sql em texto livre e JSON declarativo inválido', async () => {
+      const rawRes = await app.request('/api/v1/admin/tables/articles/policy', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({
+          rlsEnabled: true,
+          selectRule: 'custom_sql',
+          customRule: 'author_id = @auth.id OR 1=1',
+        }),
+      })
+      expect(rawRes.status).toBe(400)
+      expect((await rawRes.json() as any).error.code).toBe('INVALID_CUSTOM_RULE')
+
+      const invalidRes = await app.request('/api/v1/admin/tables/articles/policy', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({
+          rlsEnabled: true,
+          selectRule: 'custom_sql',
+          customRule: JSON.stringify({ conditions: [{ field: 'author id', op: 'eq', value: 1 }] }),
+        }),
+      })
+      expect(invalidRes.status).toBe(400)
+      expect((await invalidRes.json() as any).error.code).toBe('INVALID_CUSTOM_RULE')
+
+      // Regra declarativa válida pode ser gravada e depois limpa
+      const validRule = JSON.stringify({
+        type: 'declarative',
+        operator: 'and',
+        conditions: [{ field: 'user_id', op: 'eq', value: '@auth.id' }],
+      })
+      const setRes = await app.request('/api/v1/admin/tables/policy_clear_probe/policy', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({ rlsEnabled: true, selectRule: 'custom_sql', customRule: validRule }),
+      })
+      expect(setRes.status).toBe(200)
+
+      const clearRes = await app.request('/api/v1/admin/tables/policy_clear_probe/policy', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({ rlsEnabled: true, selectRule: 'public', customRule: null }),
+      })
+      expect(clearRes.status).toBe(200)
+      expect((await clearRes.json() as any).data.customRule).toBeNull()
+    })
+
     it('Filtros Avançados: in:, not_in:, is:null, is:not_null', async () => {
       // 1. Cria tabela "tasks" com campos id, title, user_id, status, deleted_at
       await app.request('/api/v1/admin/tables', {
@@ -536,16 +583,51 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       expect(evalOrgMember.whereCondition).toBeDefined()
       expect(evalOrgMember.injectValues).toEqual({ organization_id: 'org_company_abc' })
 
-      // Cenário 5: Regra "custom_sql" com substituição de variáveis
+      // Cenário 5: Regra "custom_sql" declarativa com substituição de variáveis
       const customPolicy = {
         ...ownerPolicy,
         selectRule: 'custom_sql',
-        customRule: 'author_id = @auth.id AND role = @auth.role',
+        customRule: JSON.stringify({
+          type: 'declarative',
+          operator: 'and',
+          conditions: [
+            { field: 'author_id', op: 'eq', value: '@auth.id' },
+            { field: 'role', op: 'eq', value: '@auth.role' },
+          ],
+        }),
       }
 
       const evalCustom = evaluateTablePolicy('documents', 'select', customPolicy, userContext)
       expect(evalCustom.allowed).toBe(true)
       expect(evalCustom.whereCondition).toBeDefined()
+
+      // Expressão SQL em texto livre é recusada
+      const rawSqlPolicy = { ...customPolicy, customRule: "author_id = @auth.id OR 1=1" }
+      const evalRaw = evaluateTablePolicy('documents', 'select', rawSqlPolicy, userContext)
+      expect(evalRaw.allowed).toBe(false)
+
+      // JSON inválido é recusado (fail closed)
+      const invalidJsonPolicy = { ...customPolicy, customRule: '{ not json' }
+      const evalInvalid = evaluateTablePolicy('documents', 'select', invalidJsonPolicy, userContext)
+      expect(evalInvalid.allowed).toBe(false)
+
+      // Condição inválida misturada com válida invalida a regra inteira (não deve ampliar o AND)
+      const mixedPolicy = {
+        ...customPolicy,
+        customRule: JSON.stringify({
+          conditions: [
+            { field: 'author_id', op: 'eq', value: '@auth.id' },
+            { field: 'role', op: 'typo', value: 'admin' },
+          ],
+        }),
+      }
+      expect(evaluateTablePolicy('documents', 'select', mixedPolicy, userContext).allowed).toBe(false)
+
+      const nullConditionPolicy = { ...customPolicy, customRule: JSON.stringify({ conditions: [null] }) }
+      expect(evaluateTablePolicy('documents', 'select', nullConditionPolicy, userContext).allowed).toBe(false)
+
+      const emptyConditionsPolicy = { ...customPolicy, customRule: JSON.stringify({ conditions: [] }) }
+      expect(evaluateTablePolicy('documents', 'select', emptyConditionsPolicy, userContext).allowed).toBe(false)
     })
   })
 
@@ -1609,7 +1691,7 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       )
 
       expect(evalResult.allowed).toBe(false)
-      expect(evalResult.error).toContain('contém caracteres ou palavras-chave proibidas')
+      expect(evalResult.error).toContain('deve ser declarativa (JSON)')
     })
 
     it('SQL Runner bloqueia mutações diretas em QUALQUER tabela do sistema (_ek_*)', async () => {

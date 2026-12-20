@@ -93,7 +93,7 @@ As regras podem ser definidas individualmente para `SELECT`, `INSERT`, `UPDATE` 
 | `authenticated` | Usuário logado (`auth.uid != null`) | `SELECT`/`INSERT` sem restrição de linha (`INSERT` injeta a coluna de dono); `UPDATE`/`DELETE`: `WHERE \`<owner_col>\` = :authUid` |
 | `owner` | Restringe ao próprio dono do registro | `WHERE \`<owner_col>\` = :authUid` |
 | `org_member` | Restringe aos membros da organização ativa do Better Auth | `WHERE \`<org_col>\` = :activeOrgId` |
-| `custom_sql` | Expressão segura parametrizada | Validação e injeção de parâmetros (`@auth.id`, `@auth.role`) |
+| `custom_sql` | Regra declarativa em JSON (condições + operador lógico) | Compilação parametrizada (`@auth.id`, `@auth.role`, `@auth.org_id`); texto SQL livre é recusado |
 
 ### 4.3. Exemplo Prático de Compilação
 

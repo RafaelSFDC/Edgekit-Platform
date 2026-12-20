@@ -17,7 +17,7 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..')
 const EXISTING_RAW_INTERPOLATIONS = new Map([
   ['apps/api/src/server/routes/db.routes.ts', 24],
   ['apps/api/src/server/routes/admin/database.routes.ts', 9],
-  ['apps/api/src/server/policies/engine.ts', 4],
+  ['apps/api/src/server/policies/engine.ts', 3],
   ['apps/api/src/server/db/index.ts', 0],
 ])
 

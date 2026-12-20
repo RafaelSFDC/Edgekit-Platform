@@ -103,7 +103,7 @@ Dentro do ecossistema Edgekit existem dois conceitos fundamentais que **não se 
   - `authenticated`: Exige usuário logado (`auth.id IS NOT NULL`). Leitura livre para autenticados; em `UPDATE`/`DELETE` restringe às linhas do próprio usuário (`coluna_dono = auth.id`).
   - `owner`: Permite acesso se `coluna_dono = auth.id`.
   - `org_member`: Permite acesso se `coluna_org = auth.active_organization_id`.
-  - `custom_sql`: Expressões dinâmicas compiladas de forma segura.
+  - `custom_sql`: Regra declarativa em JSON (condições + AND/OR) compilada em SQL parametrizado; SQL livre não é aceito.
 * **O Porquê:**
   - O SQLite do D1 não possui Row Level Security (RLS) nativo do PostgreSQL.
   - Criar um compilador de políticas no nível da aplicação que injeta as cláusulas `WHERE` diretamente nas consultas SQL garante a mesma segurança do Supabase com a velocidade e simplicidade do PocketBase.
