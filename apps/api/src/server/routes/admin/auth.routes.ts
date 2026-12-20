@@ -23,7 +23,7 @@ import { isLocalhostOrigin } from '../../auth/security'
 import { timingSafeEqualString } from '../../auth/timing'
 import { recordAudit } from '../../auth/audit'
 import { AdminSetupSchema, AdminLoginSchema } from '../../schemas'
-import { invalidateTableColumnsCache } from '../db.routes'
+import { invalidateTableColumnsCache } from '../../data/access'
 
 export const authRoutes = new Hono<AppEnv>()
 

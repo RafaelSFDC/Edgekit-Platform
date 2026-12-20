@@ -2734,6 +2734,17 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       expect(injectionOrderRes.status).toBe(400)
       const injectionOrderJson: any = await injectionOrderRes.json()
       expect(injectionOrderJson.error.code).toBe('INVALID_IDENTIFIER')
+
+      // 7. Coluna não existente em mutação (mensagem estável do contrato)
+      const badInsertRes = await app.request('/api/v1/db/articles', {
+        method: 'POST',
+        headers: { apikey: serviceRoleKey, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: 'x', coluna_fantasma: 1 }),
+      })
+      expect(badInsertRes.status).toBe(400)
+      const badInsertJson: any = await badInsertRes.json()
+      expect(badInsertJson.error.code).toBe('INVALID_COLUMN')
+      expect(badInsertJson.error.message).toBe('Coluna "coluna_fantasma" não existe na tabela "articles".')
     })
 
     it('SQL Injection Defense: Prepared Statement trata valores como parâmetros puros e bloqueia bypass (ex: OR 1=1)', async () => {

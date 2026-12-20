@@ -7,7 +7,7 @@ import { ekTablePolicies, ekStorageObjects, users } from '../../db/schema'
 import { requireAdminRole } from '../../auth/middleware'
 import { recordAudit } from '../../auth/audit'
 import { hashToken } from '../../auth/admin-auth'
-import { invalidateTableColumnsCache } from '../db.routes'
+import { invalidateTableColumnsCache } from '../../data/access'
 import { publicErrorMessage } from '../../errors'
 
 export const databaseRoutes = new Hono<AppEnv>()
