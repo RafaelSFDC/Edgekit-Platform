@@ -31,6 +31,8 @@ describe('@edgekit/demo-app — Suíte de Testes E2E do Consumidor Real via SDK'
 
   // Setup do banco de dados hermético
   beforeAll(async () => {
+    // Banco isolado em memória por suíte: nunca apaga dados do dev.db
+    process.env.DATABASE_URL = ':memory:'
     const db = await getDb()
     const bindings = await getBindings()
 

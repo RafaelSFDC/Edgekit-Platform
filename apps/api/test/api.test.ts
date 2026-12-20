@@ -33,6 +33,8 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
   let anonKey = ''
 
   beforeAll(async () => {
+    // Banco isolado em memória por suíte: nunca toca no dev.db do desenvolvedor
+    process.env.DATABASE_URL = ':memory:'
     // Limpa tabelas de teste para garantir execução hermética
     const db = await getDb()
     try { await db.delete(ekAdminSessions) } catch {}
