@@ -850,6 +850,7 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
 
       const anonRes = await app.request(`/api/v1/storage/public-docs/file/${uploadJson.data.key}`)
       expect(anonRes.status).toBe(200)
+      expect(anonRes.headers.get('cache-control')).toContain('public')
       expect(await anonRes.text()).toBe('conteúdo público')
     })
 
@@ -1618,6 +1619,14 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       }
     })
 
+    it('Cache Privacy: resposta de usuário autenticado fora de /admin e /auth é private/no-store', async () => {
+      const res = await app.request('/api/v1/db/articles', {
+        headers: { Cookie: testUserCookie },
+      })
+      expect(res.headers.get('cache-control')).toBe('private, no-store')
+      expect(res.headers.get('vary')).toContain('Cookie')
+    })
+
     it('Anti-Hijacking em PATCH: usuário comum não pode transferir titularidade (user_id/organization_id)', async () => {
       const db = await getDb()
       await db.run(sql`DROP TABLE IF EXISTS user_notes`)
@@ -2014,6 +2023,22 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       })
       expect(res.status).toBe(200)
       expect(res.headers.get('access-control-allow-origin')).not.toBe('https://attacker.example')
+    })
+
+    it('Cache Privacy: respostas administrativas autenticadas são private/no-store', async () => {
+      const res = await app.request('/api/v1/admin/stats', {
+        headers: { Cookie: adminCookie },
+      })
+      expect(res.status).toBe(200)
+      expect(res.headers.get('cache-control')).toContain('private')
+      expect(res.headers.get('cache-control')).toContain('no-store')
+      expect(res.headers.get('vary')).toContain('Cookie')
+    })
+
+    it('Cache Privacy: respostas públicas anônimas não são forçadas a no-store', async () => {
+      const res = await app.request('/api/v1/health')
+      expect(res.status).toBe(200)
+      expect(res.headers.get('cache-control') || '').not.toContain('no-store')
     })
 
     it('Validação Estrita de Schemas (Zod): Rejeita payloads malformados com HTTP 400', async () => {

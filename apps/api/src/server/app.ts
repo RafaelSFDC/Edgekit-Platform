@@ -6,6 +6,7 @@ import { secureHeaders } from 'hono/secure-headers'
 import type { AppEnv } from './types'
 import { checkIpAccess, resolveCorsOrigin } from './auth/security'
 import { authContextMiddleware } from './auth/middleware'
+import { cachePrivacyMiddleware } from './middleware/cache-privacy'
 import { authRoutes } from './routes/auth.routes'
 import { dbRoutes } from './routes/db.routes'
 import { storageRoutes } from './routes/storage.routes'
@@ -46,6 +47,7 @@ app.use('/api/*', async (c, next) => {
   await next()
 })
 app.use('/api/*', authContextMiddleware())
+app.use('*', cachePrivacyMiddleware())
 
 // 3. Health Checks
 app.get('/health', (c) =>
