@@ -12,9 +12,50 @@ import {
   verifySignedStorageUrl,
   validateBucketPolicy,
 } from '../storage/r2'
+import {
+  canCreateObject,
+  canListBucket,
+  canReadObject,
+  canWriteObject,
+  resolveBucketConfig,
+  type BucketConfig,
+} from '../storage/access'
+import { getRequestCaller } from '../auth/caller'
 import { requireAuth, requireAdmin } from '../auth/middleware'
 
 export const storageRoutes = new Hono<AppEnv>()
+
+async function loadBucketConfig(bucketName: string): Promise<BucketConfig> {
+  const db = await getDb()
+  const bucket = await db
+    .select()
+    .from(ekStorageBuckets)
+    .where(eq(ekStorageBuckets.name, bucketName))
+    .get()
+  return resolveBucketConfig(bucket)
+}
+
+async function loadObjectMetadata(bucket: string, key: string) {
+  const db = await getDb()
+  return db
+    .select()
+    .from(ekStorageObjects)
+    .where(sql`${ekStorageObjects.bucket} = ${bucket} AND ${ekStorageObjects.key} = ${key}`)
+    .get()
+}
+
+function forbiddenBucket(c: any, action: 'read' | 'write') {
+  return c.json(
+    {
+      success: false,
+      error: {
+        code: 'FORBIDDEN_BUCKET',
+        message: `Acesso negado: as regras do bucket não permitem ${action === 'read' ? 'leitura' : 'escrita'} para este chamador.`,
+      },
+    },
+    403,
+  )
+}
 
 // =========================================================================
 // 1. GESTÃO DE BUCKETS (Admin / Service Role)
@@ -33,8 +74,8 @@ storageRoutes.get('/buckets', requireAdmin(), async (c) => {
         {
           id: 'default',
           name: 'default',
-          isPublic: true,
-          readRule: 'public',
+          isPublic: false,
+          readRule: 'authenticated',
           writeRule: 'authenticated',
           maxSizeBytes: 10485760, // 10MB
           allowedMimeTypes: '["*"]',
@@ -121,6 +162,13 @@ storageRoutes.put('/buckets/:name', requireAdmin(), async (c) => {
 // Listar arquivos de um bucket (exige autenticação; regras do bucket aplicadas na etapa de políticas)
 storageRoutes.get('/:bucket/list', requireAuth(), async (c) => {
   const bucket = c.req.param('bucket')
+  const caller = getRequestCaller(c)
+  const config = await loadBucketConfig(bucket)
+
+  if (!canListBucket(config, caller)) {
+    return forbiddenBucket(c, 'read')
+  }
+
   const db = await getDb()
 
   const files = await db
@@ -129,7 +177,12 @@ storageRoutes.get('/:bucket/list', requireAuth(), async (c) => {
     .where(eq(ekStorageObjects.bucket, bucket))
     .all()
 
-  return c.json({ success: true, data: files })
+  const visibleFiles =
+    config.readRule === 'owner' && !caller.isPrivileged
+      ? files.filter((file) => Boolean(file.userId) && file.userId === caller.userId)
+      : files
+
+  return c.json({ success: true, data: visibleFiles })
 })
 
 // Gerar URL pré-assinada segura para um arquivo
@@ -142,10 +195,37 @@ storageRoutes.post('/:bucket/signed-url', requireAuth(), async (c) => {
     return c.json({ success: false, error: { message: 'Informe a chave (key) do arquivo.' } }, 400)
   }
 
+  const objectMeta = await loadObjectMetadata(bucket, key)
+  if (!objectMeta) {
+    return c.json(
+      { success: false, error: { code: 'FILE_NOT_FOUND', message: 'Arquivo não encontrado.' } },
+      404,
+    )
+  }
+
+  const requestedAction = action === 'write' ? 'write' : 'read'
+  if (action && action !== 'read' && action !== 'write') {
+    return c.json(
+      { success: false, error: { code: 'INVALID_ACTION', message: 'Ação deve ser "read" ou "write".' } },
+      400,
+    )
+  }
+
+  const config = await loadBucketConfig(bucket)
+  const caller = getRequestCaller(c)
+  const isAllowed =
+    requestedAction === 'write'
+      ? canWriteObject(config, objectMeta, caller)
+      : canReadObject(config, objectMeta, caller)
+
+  if (!isAllowed) {
+    return forbiddenBucket(c, requestedAction === 'write' ? 'write' : 'read')
+  }
+
   const signed = await createSignedStorageUrl({
     bucket,
     key,
-    action: action || 'read',
+    action: requestedAction,
     expiresInSeconds: Number(expiresInSeconds) || 3600,
   })
 
@@ -170,6 +250,12 @@ storageRoutes.post('/:bucket/upload', requireAuth(), async (c) => {
     }
 
     const mimeType = file.type || 'application/octet-stream'
+
+    // Regras de escrita do bucket
+    const config = await loadBucketConfig(bucket)
+    if (!canCreateObject(config, getRequestCaller(c))) {
+      return forbiddenBucket(c, 'write')
+    }
 
     // Validação de Política do Bucket (tamanho máximo e MIME types permitidos)
     const policyCheck = await validateBucketPolicy(bucket, file.size, mimeType)
@@ -213,32 +299,32 @@ storageRoutes.get('/:bucket/file/*', async (c) => {
   const marker = `/storage/${bucket}/file/`
   const key = url.pathname.slice(url.pathname.indexOf(marker) + marker.length)
 
-  const db = await getDb()
-  const objectMeta = await db
-    .select()
-    .from(ekStorageObjects)
-    .where(sql`${ekStorageObjects.bucket} = ${bucket} AND ${ekStorageObjects.key} = ${key}`)
-    .get()
+  const objectMeta = await loadObjectMetadata(bucket, key)
+  if (!objectMeta) {
+    return c.json(
+      { success: false, error: { code: 'FILE_NOT_FOUND', message: 'Arquivo não encontrado' } },
+      404,
+    )
+  }
 
-  // Se o objeto ou bucket é privado, exige token de autenticação ou Signed URL válida
-  if (objectMeta && !objectMeta.isPublic) {
-    const isAuthed = Boolean(c.get('user') || c.get('admin') || c.get('role') === 'service_role')
-    const sig = url.searchParams.get('sig')
-    const expires = url.searchParams.get('expires')
-    const isSignedValid = await verifySignedStorageUrl(bucket, key, 'read', expires, sig)
+  const config = await loadBucketConfig(bucket)
 
-    if (!isAuthed && !isSignedValid) {
-      return c.json(
-        {
-          success: false,
-          error: {
-            code: 'FORBIDDEN_FILE',
-            message: 'Acesso restrito: este arquivo é privado e requer autenticação ou URL assinada válida.',
-          },
+  // Signed URL válida concede acesso; caso contrário as regras do bucket decidem
+  const sig = url.searchParams.get('sig')
+  const expires = url.searchParams.get('expires')
+  const isSignedValid = await verifySignedStorageUrl(bucket, key, 'read', expires, sig)
+
+  if (!isSignedValid && !canReadObject(config, objectMeta, getRequestCaller(c))) {
+    return c.json(
+      {
+        success: false,
+        error: {
+          code: 'FORBIDDEN_FILE',
+          message: 'Acesso restrito: este arquivo é privado e requer autenticação ou URL assinada válida.',
         },
-        403,
-      )
-    }
+      },
+      403,
+    )
   }
 
   // Suporte a HTTP Range requests (Streaming de vídeo e áudio)
@@ -272,7 +358,8 @@ storageRoutes.get('/:bucket/file/*', async (c) => {
   const headers: Record<string, string> = {
     'Content-Type': result.mimeType,
     'Accept-Ranges': 'bytes',
-    'Cache-Control': objectMeta?.isPublic ? 'public, max-age=31536000, immutable' : 'private, no-cache',
+    'Cache-Control':
+      config.readRule === 'public' ? 'public, max-age=31536000, immutable' : 'private, no-cache',
   }
 
   if (result.contentRange) {
@@ -296,12 +383,25 @@ storageRoutes.get('/:bucket/file/*', async (c) => {
   })
 })
 
-// Excluir arquivo
+// Excluir arquivo (exige permissão de escrita do bucket e posse do objeto, salvo admin/service_role)
 storageRoutes.delete('/:bucket/file/*', requireAuth(), async (c) => {
   const bucket = c.req.param('bucket')
   const url = new URL(c.req.url)
   const marker = `/storage/${bucket}/file/`
   const key = url.pathname.slice(url.pathname.indexOf(marker) + marker.length)
+
+  const objectMeta = await loadObjectMetadata(bucket, key)
+  if (!objectMeta) {
+    return c.json(
+      { success: false, error: { code: 'FILE_NOT_FOUND', message: 'Arquivo não encontrado.' } },
+      404,
+    )
+  }
+
+  const config = await loadBucketConfig(bucket)
+  if (!canWriteObject(config, objectMeta, getRequestCaller(c))) {
+    return forbiddenBucket(c, 'write')
+  }
 
   await deleteFile(bucket, key)
   return c.json({ success: true, message: 'Arquivo excluído com sucesso.' })

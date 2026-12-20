@@ -759,11 +759,136 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       expect(json.error.message).toContain('não é permitido no bucket')
     })
 
+    it('POST /api/v1/storage/:bucket/signed-url recusa chave inexistente (404)', async () => {
+      const res = await app.request(`/api/v1/storage/${createdBucketName}/signed-url`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: adminCookie,
+        },
+        body: JSON.stringify({ key: 'arquivo/inexistente.txt' }),
+      })
+
+      expect(res.status).toBe(404)
+      const json: any = await res.json()
+      expect(json.error.code).toBe('FILE_NOT_FOUND')
+    })
+
     it('GET /api/v1/storage/:bucket/file/* sem autenticação bloqueia acesso a arquivo privado (HTTP 403)', async () => {
       const res = await app.request(`/api/v1/storage/${createdBucketName}/file/${uploadedFileKey}`)
       expect(res.status).toBe(403)
       const json: any = await res.json()
       expect(json.error.code).toBe('FORBIDDEN_FILE')
+    })
+
+    it('Regras de bucket: flag isPublic do objeto não concede download anônimo em bucket privado', async () => {
+      const boundary = '----WebKitFormBoundaryPublicFlag'
+      const body = [
+        `--${boundary}`,
+        'Content-Disposition: form-data; name="file"; filename="flagged.txt"',
+        'Content-Type: text/plain',
+        '',
+        'flag pública em bucket privado',
+        `--${boundary}--`,
+      ].join('\r\n')
+
+      const uploadRes = await app.request(`/api/v1/storage/${createdBucketName}/upload`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': `multipart/form-data; boundary=${boundary}`,
+          Cookie: adminCookie,
+        },
+        body,
+      })
+      expect(uploadRes.status).toBe(201)
+      const uploadJson: any = await uploadRes.json()
+      expect(uploadJson.data.isPublic).toBe(true)
+
+      const anonRes = await app.request(`/api/v1/storage/${createdBucketName}/file/${uploadJson.data.key}`)
+      expect(anonRes.status).toBe(403)
+
+      const cleanupRes = await app.request(`/api/v1/storage/${createdBucketName}/file/${uploadJson.data.key}`, {
+        method: 'DELETE',
+        headers: { Cookie: adminCookie },
+      })
+      expect(cleanupRes.status).toBe(200)
+    })
+
+    it('Regras de bucket: bucket público serve download anônimo', async () => {
+      const createRes = await app.request('/api/v1/storage/buckets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({
+          name: 'public-docs',
+          isPublic: true,
+          readRule: 'public',
+          writeRule: 'authenticated',
+        }),
+      })
+      expect(createRes.status).toBe(201)
+
+      const boundary = '----WebKitFormBoundaryPublicDocs'
+      const body = [
+        `--${boundary}`,
+        'Content-Disposition: form-data; name="file"; filename="public.txt"',
+        'Content-Type: text/plain',
+        '',
+        'conteúdo público',
+        `--${boundary}--`,
+      ].join('\r\n')
+
+      const uploadRes = await app.request('/api/v1/storage/public-docs/upload', {
+        method: 'POST',
+        headers: {
+          'Content-Type': `multipart/form-data; boundary=${boundary}`,
+          Cookie: adminCookie,
+        },
+        body,
+      })
+      expect(uploadRes.status).toBe(201)
+      const uploadJson: any = await uploadRes.json()
+
+      const anonRes = await app.request(`/api/v1/storage/public-docs/file/${uploadJson.data.key}`)
+      expect(anonRes.status).toBe(200)
+      expect(await anonRes.text()).toBe('conteúdo público')
+    })
+
+    it('Regras de bucket: objeto sem linha de metadados é negado com 404 mesmo presente no R2', async () => {
+      const boundary = '----WebKitFormBoundaryNoMeta'
+      const body = [
+        `--${boundary}`,
+        'Content-Disposition: form-data; name="file"; filename="orphan.txt"',
+        'Content-Type: text/plain',
+        '',
+        'órfão',
+        `--${boundary}--`,
+      ].join('\r\n')
+
+      const uploadRes = await app.request('/api/v1/storage/default/upload', {
+        method: 'POST',
+        headers: {
+          'Content-Type': `multipart/form-data; boundary=${boundary}`,
+          Cookie: adminCookie,
+        },
+        body,
+      })
+      expect(uploadRes.status).toBe(201)
+      const uploadJson: any = await uploadRes.json()
+
+      const db = await getDb()
+      await db.delete(ekStorageObjects).where(eq(ekStorageObjects.key, uploadJson.data.key))
+
+      const res = await app.request(`/api/v1/storage/default/file/${uploadJson.data.key}`)
+      expect(res.status).toBe(404)
+      const json: any = await res.json()
+      expect(json.error.code).toBe('FILE_NOT_FOUND')
+    })
+
+    it('DELETE /api/v1/storage/:bucket/file/* exige autenticação', async () => {
+      const res = await app.request(`/api/v1/storage/${createdBucketName}/file/${uploadedFileKey}`, {
+        method: 'DELETE',
+      })
+      expect(res.status).toBe(401)
     })
 
     it('POST /api/v1/storage/:bucket/signed-url gera URL pré-assinada com HMAC-SHA256', async () => {
@@ -2146,7 +2271,7 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
 
       // 1. Range request parcial: bytes=0-4 (deve retornar ABCDE com status 206)
       const rangeRes = await app.request(`/api/v1/storage/default/file/${fileKey}`, {
-        headers: { Range: 'bytes=0-4' },
+        headers: { Range: 'bytes=0-4', Cookie: adminCookie },
       })
       expect(rangeRes.status).toBe(206)
       expect(rangeRes.headers.get('content-range')).toContain('bytes 0-4/')
@@ -2155,7 +2280,7 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
 
       // 2. Range request com offset: bytes=10-14 (deve retornar KLMNO com status 206)
       const rangeRes2 = await app.request(`/api/v1/storage/default/file/${fileKey}`, {
-        headers: { Range: 'bytes=10-14' },
+        headers: { Range: 'bytes=10-14', Cookie: adminCookie },
       })
       expect(rangeRes2.status).toBe(206)
       expect(rangeRes2.headers.get('content-range')).toContain('bytes 10-14/')

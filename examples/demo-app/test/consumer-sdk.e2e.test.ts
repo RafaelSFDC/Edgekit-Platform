@@ -796,9 +796,10 @@ describe('@edgekit/demo-app — Suíte de Testes E2E do Consumidor Real via SDK'
       const fakeFile = new File([fakeBlob], 'alice_avatar.png', { type: 'image/png' })
       const uploadRes = await aliceClient.storage.from('avatars').upload('alice_avatar.png', fakeFile)
       expect(uploadRes.error).toBeNull()
+      expect(uploadRes.data?.key).toBeDefined()
 
-      // 2. Gera URL assinada via método do SDK
-      const signedRes = await aliceClient.storage.from('avatars').createSignedUrl('alice_avatar.png', 60)
+      // 2. Gera URL assinada via método do SDK usando a key real retornada pelo upload
+      const signedRes = await aliceClient.storage.from('avatars').createSignedUrl(uploadRes.data!.key, 60)
       expect(signedRes.error).toBeNull()
       expect(signedRes.data?.url).toBeDefined()
       expect(signedRes.data.url).toContain('sig=')

@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { getDb } from '../db'
 import { ekStorageObjects, ekStorageBuckets } from '../db/schema'
@@ -53,7 +53,7 @@ export async function createSignedStorageUrl(options: SignedUrlOptions): Promise
   const expiresInSeconds = options.expiresInSeconds || 3600 // 1 hora padrão
   const expiresAtMs = Date.now() + expiresInSeconds * 1000
 
-  const message = `${options.bucket}:${options.key}:${action}:${expiresAtMs}`
+  const message = JSON.stringify([options.bucket, options.key, action, expiresAtMs])
   const signature = await signHmacSha256(secret, message)
 
   const publicUrl = `${baseUrl}/api/v1/storage/${options.bucket}/file/${options.key}?action=${action}&expires=${expiresAtMs}&sig=${signature}`
@@ -82,7 +82,7 @@ export async function verifySignedStorageUrl(
   }
 
   const secret = await getAuthSecret()
-  const message = `${bucket}:${key}:${action}:${expiresMs}`
+  const message = JSON.stringify([bucket, key, action, expiresMs])
   const expectedSig = await signHmacSha256(secret, message)
 
   return signature === expectedSig
@@ -301,6 +301,8 @@ export async function deleteFile(bucket: string, key: string): Promise<boolean> 
     }
   }
 
-  await db.delete(ekStorageObjects).where(eq(ekStorageObjects.key, key))
+  await db
+    .delete(ekStorageObjects)
+    .where(and(eq(ekStorageObjects.bucket, bucket), eq(ekStorageObjects.key, key)))
   return true
 }
