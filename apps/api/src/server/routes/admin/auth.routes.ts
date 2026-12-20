@@ -18,6 +18,7 @@ import {
 import { ensureDefaultKeys, validateApiKey } from '../../auth/keys'
 import { isLocalhostOrigin } from '../../auth/security'
 import { timingSafeEqualString } from '../../auth/timing'
+import { recordAudit } from '../../auth/audit'
 import { AdminSetupSchema, AdminLoginSchema } from '../../schemas'
 import { invalidateTableColumnsCache } from '../db.routes'
 
@@ -170,6 +171,14 @@ authRoutes.post('/setup', async (c) => {
     // 3. Garante as chaves de API iniciais no banco
     await ensureDefaultKeys(db)
 
+    await recordAudit(c, {
+      action: 'admin.setup',
+      entity: 'admin',
+      entityId: adminId,
+      details: { email: email.trim().toLowerCase() },
+      actor: { type: 'admin', id: adminId },
+    })
+
     return c.json(
       {
         success: true,
@@ -212,6 +221,11 @@ authRoutes.post('/login', async (c) => {
     const validated = await validateApiKey(db, cleanKey)
 
     if (!validated || validated.type !== 'service_role') {
+      await recordAudit(c, {
+        action: 'admin.login.failed',
+        entity: 'admin',
+        details: { method: 'service_key' },
+      })
       return c.json(
         {
           success: false,
@@ -226,6 +240,14 @@ authRoutes.post('/login', async (c) => {
     }
 
     invalidateTableColumnsCache()
+
+    await recordAudit(c, {
+      action: 'admin.login',
+      entity: 'admin',
+      entityId: validated.id,
+      details: { method: 'service_key' },
+      actor: { type: 'service', id: validated.id },
+    })
 
     return c.json({
       success: true,
@@ -257,6 +279,11 @@ authRoutes.post('/login', async (c) => {
   const admin = await db.select().from(ekAdmins).where(eq(ekAdmins.email, email)).get()
 
   if (!admin) {
+    await recordAudit(c, {
+      action: 'admin.login.failed',
+      entity: 'admin',
+      details: { email, reason: 'unknown_email' },
+    })
     return c.json(
       { success: false, error: { message: 'Credenciais de administrador inválidas.' } },
       401,
@@ -265,6 +292,12 @@ authRoutes.post('/login', async (c) => {
 
   const isValidPassword = await verifyPassword(password, admin.password)
   if (!isValidPassword) {
+    await recordAudit(c, {
+      action: 'admin.login.failed',
+      entity: 'admin',
+      entityId: admin.id,
+      details: { email, reason: 'invalid_password' },
+    })
     return c.json(
       { success: false, error: { message: 'Credenciais de administrador inválidas.' } },
       401,
@@ -302,6 +335,13 @@ authRoutes.post('/login', async (c) => {
     })
   }
 
+  await recordAudit(c, {
+    action: 'admin.login',
+    entity: 'admin',
+    entityId: admin.id,
+    actor: { type: 'admin', id: admin.id },
+  })
+
   return c.json({
     success: true,
     authenticated: true,
@@ -320,6 +360,13 @@ authRoutes.post('/login', async (c) => {
 authRoutes.post('/logout', async (c) => {
   const db = await getDb()
   const token = getCookie(c, HOST_ADMIN_COOKIE_NAME) || getCookie(c, ADMIN_COOKIE_NAME)
+
+  await recordAudit(c, {
+    action: 'admin.logout',
+    entity: 'admin',
+    entityId: c.get('admin')?.id ?? null,
+  })
+
   if (token) {
     await revokeAdminSession(db, token)
   }

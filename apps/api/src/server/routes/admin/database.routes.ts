@@ -5,6 +5,8 @@ import type { AppEnv } from '../../types'
 import { getDb } from '../../db'
 import { ekTablePolicies, ekStorageObjects, users } from '../../db/schema'
 import { requireAdminRole } from '../../auth/middleware'
+import { recordAudit } from '../../auth/audit'
+import { hashToken } from '../../auth/admin-auth'
 import { invalidateTableColumnsCache } from '../db.routes'
 
 export const databaseRoutes = new Hono<AppEnv>()
@@ -528,6 +530,21 @@ databaseRoutes.post('/sql', requireAdminRole('admin'), async (c) => {
 
   const firstKeyword = plainWords[0] ?? ''
 
+  // Auditoria do SQL runner: registra tipo de statement e hash (nunca o texto cru,
+  // que pode conter segredos), com o status final.
+  const auditSql = async (status: number) => {
+    await recordAudit(c, {
+      action: 'admin.sql',
+      entity: 'database',
+      details: {
+        statement: firstKeyword || 'UNKNOWN',
+        queryHash: await hashToken(rawQuery),
+        queryLength: rawQuery.length,
+        status,
+      },
+    })
+  }
+
   // Múltiplos statements: apenas um ';' final opcional é permitido.
   const semicolonIndexes = codeTokens
     .map((token, index) => (token.type === 'punct' && token.value === ';' ? index : -1))
@@ -537,6 +554,7 @@ databaseRoutes.post('/sql', requireAdminRole('admin'), async (c) => {
     (semicolonIndexes.length === 1 && semicolonIndexes[0] === codeTokens.length - 1)
 
   if (!onlyTrailingSemicolon) {
+    await auditSql(400)
     return c.json(
       {
         success: false,
@@ -552,6 +570,7 @@ databaseRoutes.post('/sql', requireAdminRole('admin'), async (c) => {
   if (firstKeyword === 'PRAGMA') {
     const pragmaTarget = plainWords[1] ?? ''
     if (!ALLOWED_READ_PRAGMAS.has(pragmaTarget)) {
+      await auditSql(400)
       return c.json(
         {
           success: false,
@@ -577,6 +596,7 @@ databaseRoutes.post('/sql', requireAdminRole('admin'), async (c) => {
     )
 
     if (hitsProtectedTable) {
+      await auditSql(403)
       return c.json(
         {
           success: false,
@@ -600,12 +620,15 @@ databaseRoutes.post('/sql', requireAdminRole('admin'), async (c) => {
       (firstKeyword === 'WITH' && !hasMutationKeyword)
     if (isReadOnly) {
       const results = await db.all(sql.raw(rawQuery))
+      await auditSql(200)
       return c.json({ success: true, isSelect: true, rows: results, rowCount: results.length })
     } else {
       const result = await db.run(sql.raw(rawQuery))
+      await auditSql(200)
       return c.json({ success: true, isSelect: false, result })
     }
   } catch (err: any) {
+    await auditSql(500)
     return c.json({ success: false, error: { message: err.message } }, 500)
   }
 })

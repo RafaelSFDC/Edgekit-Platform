@@ -18,6 +18,7 @@ import {
   organizations,
   jwks,
   ekRateLimits,
+  ekAuditLogs,
 } from '../src/server/db/schema'
 import { createEdgekitClient } from '../../../packages/client/src/index'
 import { ADMIN_COOKIE_NAME } from '../src/server/auth/admin-auth'
@@ -42,6 +43,7 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
     try { await db.delete(ekStorageObjects) } catch {}
     try { await db.delete(ekWebhooks) } catch {}
     try { await db.delete(ekRateLimits) } catch {}
+    try { await db.delete(ekAuditLogs) } catch {}
     try { await db.delete(invitations) } catch {}
     try { await db.delete(members) } catch {}
     try { await db.delete(organizations) } catch {}
@@ -2591,6 +2593,64 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       expect(json.data.typescript).toContain('articlesRow')
       expect(json.data.typescript).toContain('articlesInsert')
       expect(json.data.typescript).toContain('articlesUpdate')
+    })
+  })
+
+  describe('Auditoria de mutações', () => {
+    it('registra mutações administrativas e eventos de auth sem vazar segredos', async () => {
+      // Mutação administrativa
+      const createRes = await app.request('/api/v1/admin/tables', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({
+          name: 'audit_probe',
+          columns: [
+            { name: 'id', type: 'TEXT', primaryKey: true },
+            { name: 'label', type: 'TEXT' },
+          ],
+        }),
+      })
+      expect(createRes.status).toBe(201)
+
+      const dropRes = await app.request('/api/v1/admin/tables/audit_probe', {
+        method: 'DELETE',
+        headers: { Cookie: adminCookie },
+      })
+      expect(dropRes.status).toBe(200)
+
+      // Evento de auth com falha (senha errada)
+      const loginRes = await app.request('/api/v1/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'owner@edgekit.dev', password: 'senha-errada-audit-999' }),
+      })
+      expect(loginRes.status).toBe(401)
+
+      // SQL runner: registra hash, nunca o texto cru
+      const sqlRes = await app.request('/api/v1/admin/sql', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({ query: 'SELECT 42 AS answer' }),
+      })
+      expect(sqlRes.status).toBe(200)
+
+      const db = await getDb()
+      const rows = await db.select().from(ekAuditLogs).all()
+
+      expect(
+        rows.some((r) => r.action === 'POST /api/v1/admin/tables' && r.actorType === 'admin'),
+      ).toBe(true)
+      expect(rows.some((r) => r.action === 'DELETE /api/v1/admin/tables/audit_probe')).toBe(true)
+      expect(
+        rows.some((r) => r.action === 'admin.login.failed' && r.details?.includes('invalid_password')),
+      ).toBe(true)
+      expect(
+        rows.some((r) => r.action === 'admin.sql' && r.details?.includes('queryHash')),
+      ).toBe(true)
+
+      // Nenhum registro pode conter a senha informada nem o texto da query
+      expect(rows.every((r) => !(r.details || '').includes('senha-errada-audit-999'))).toBe(true)
+      expect(rows.every((r) => !(r.details || '').includes('SELECT 42 AS answer'))).toBe(true)
     })
   })
 

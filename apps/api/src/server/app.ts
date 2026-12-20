@@ -8,6 +8,7 @@ import { checkIpAccess, resolveCorsOrigin } from './auth/security'
 import { authContextMiddleware } from './auth/middleware'
 import { cachePrivacyMiddleware } from './middleware/cache-privacy'
 import { rateLimit } from './middleware/rate-limit'
+import { auditMutations } from './auth/audit'
 import { authRoutes } from './routes/auth.routes'
 import { dbRoutes } from './routes/db.routes'
 import { storageRoutes } from './routes/storage.routes'
@@ -58,6 +59,11 @@ app.use('/api/v1/realtime/*', rateLimit({ name: 'realtime', limit: 120, windowSe
 app.use('/api/v1/storage/:bucket/upload', rateLimit({ name: 'storage-upload', limit: 60, windowSeconds: 60 }))
 app.use('/api/v1/storage/:bucket/signed-url', rateLimit({ name: 'storage-signed-url', limit: 60, windowSeconds: 60 }))
 app.use('/api/v1/webhooks/:id/test', rateLimit({ name: 'webhook-test', limit: 30, windowSeconds: 60 }))
+
+// Auditoria de mutações administrativas (após identidade)
+app.use('/api/v1/admin/*', auditMutations())
+app.use('/api/v1/webhooks/*', auditMutations())
+app.use('/api/v1/storage/*', auditMutations())
 
 app.use('*', cachePrivacyMiddleware())
 
