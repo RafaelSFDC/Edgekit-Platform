@@ -38,10 +38,10 @@ interface Task {
   created_at: string
   expand?: {
     project_id?: Project | null
-    user_id?: { id: string; name: string; email: string } | null
+    user_id?: { id: string; name: string; image?: string | null } | null
   }
   project?: Project | null
-  user?: { id: string; name: string; email: string } | null
+  user?: { id: string; name: string; image?: string | null } | null
 }
 
 interface Comment {
@@ -50,7 +50,7 @@ interface Comment {
   user_id: string
   content: string
   created_at: string
-  user?: { id: string; name: string; email: string } | null
+  user?: { id: string; name: string; image?: string | null } | null
 }
 
 const COLUMNS: Array<{ id: 'pending' | 'in_progress' | 'completed'; label: string; icon: any; color: string }> = [
@@ -622,7 +622,7 @@ export const RelationalBoard: React.FC = () => {
                 </div>
               ) : (
                 taskComments.map((comm) => {
-                  const author = comm.user || { name: 'Usuário', email: '' }
+                  const author = comm.user || { name: 'Usuário' }
                   const isAlice = comm.user_id?.includes('alice') || author.name?.includes('Alice')
 
                   return (

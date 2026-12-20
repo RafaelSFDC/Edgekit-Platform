@@ -776,7 +776,9 @@ describe('@edgekit/demo-app — Suíte de Testes E2E do Consumidor Real via SDK'
       expect(firstTask.expand.project_id).toBeDefined()
       expect(firstTask.expand.project_id.name).toBeDefined()
       expect(firstTask.expand.user_id).toBeDefined()
-      expect(firstTask.expand.user_id.email).toBeDefined()
+      expect(firstTask.expand.user_id.name).toBeDefined()
+      // Não-admin recebe apenas colunas públicas do usuário relacionado
+      expect(firstTask.expand.user_id.email).toBeUndefined()
     })
 
     it('Filtros combinados (.ilike e .gte) no SDK executam com sucesso', async () => {

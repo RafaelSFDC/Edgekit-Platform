@@ -2447,7 +2447,17 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       const item = expandJson.data.find((d: any) => d.id === 'review-1')
       expect(item).toBeDefined()
       expect(item.user).toBeDefined()
-      expect(item.user.email).toBe('sectest@appdomain.com')
+      expect(item.user.name).toBe('Security Test User')
+      // Expansão para users por não-admin só projeta colunas públicas
+      expect(item.user.email).toBeUndefined()
+
+      // Admin continua vendo o registro completo
+      const adminExpandRes = await app.request('/api/v1/db/post_reviews?expand=user_id', {
+        headers: { Cookie: adminCookie },
+      })
+      const adminExpandJson: any = await adminExpandRes.json()
+      const adminItem = adminExpandJson.data.find((d: any) => d.id === 'review-1')
+      expect(adminItem.user.email).toBe('sectest@appdomain.com')
 
       // 5. Consulta via POST /:table/query (Declarative Query Builder)
       const queryRes = await app.request('/api/v1/db/post_reviews/query', {
@@ -2465,6 +2475,7 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       expect(queryJson.data[0].content).toBe('Excelente artigo sobre Edgekit!')
       expect(queryJson.data[0].user).toBeDefined()
       expect(queryJson.data[0].user.name).toBe('Security Test User')
+      expect(queryJson.data[0].user.email).toBeUndefined()
     })
 
     it('Proteção de Canais Realtime: Rejeita subscrições ou broadcasts a canais do sistema (_ek_*)', async () => {

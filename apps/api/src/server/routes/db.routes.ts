@@ -192,6 +192,8 @@ async function expandRelations(
   c?: Context<AppEnv>,
 ): Promise<any[]> {
   if (!rows || rows.length === 0 || !expandParam) return rows
+  // `table` vem da URL e é usada em PRAGMA (que não aceita parâmetros)
+  if (!SAFE_IDENTIFIER.test(table)) return rows
 
   const requested = Array.isArray(expandParam)
     ? expandParam
@@ -224,6 +226,7 @@ async function expandRelations(
     const knownFk = fkList.find((f) => f.from.toLowerCase() === fromCol.toLowerCase())
     let targetTable = explicitTarget || knownFk?.table
     const targetCol = knownFk?.to || 'id'
+    if (!SAFE_IDENTIFIER.test(targetCol)) continue
 
     if (!targetTable) {
       if (fromCol.toLowerCase().endsWith('_id')) {
@@ -268,6 +271,13 @@ async function expandRelations(
     const ids = Array.from(new Set(rows.map((r) => r[fromCol]).filter(Boolean)))
     if (ids.length === 0) continue
 
+    // A tabela users não passa pelo Policy Engine (é infraestrutura de auth), então
+    // para não-admin só projetamos colunas públicas.
+    const projection =
+      lowerTarget === 'users' && !isPlatformAdmin
+        ? sql`\`id\`, \`name\`, \`image\``
+        : sql.raw('*')
+
     try {
       const whereConditions: SQL[] = [
         sql`${sql.raw(`\`${targetCol}\``)} IN (${sql.join(ids.map((id) => sql`${id}`), sql.raw(', '))})`,
@@ -276,7 +286,7 @@ async function expandRelations(
         whereConditions.push(targetWhereCondition)
       }
 
-      const relQuery = sql`SELECT * FROM ${sql.raw(`\`${targetTable}\``)} WHERE ${sql.join(whereConditions, sql.raw(' AND '))}`
+      const relQuery = sql`SELECT ${projection} FROM ${sql.raw(`\`${targetTable}\``)} WHERE ${sql.join(whereConditions, sql.raw(' AND '))}`
       const relRows: any[] = await db.all(relQuery)
       const lookup = new Map<any, any>()
       for (const r of relRows) {
