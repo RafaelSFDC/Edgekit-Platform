@@ -5,6 +5,7 @@ import { prettyJSON } from 'hono/pretty-json'
 import { secureHeaders } from 'hono/secure-headers'
 import type { AppEnv } from './types'
 import { checkIpAccess, resolveCorsOrigin } from './auth/security'
+import { publicErrorMessage } from './errors'
 import { authContextMiddleware } from './auth/middleware'
 import { d1SessionMiddleware } from './middleware/d1-session'
 import { cachePrivacyMiddleware } from './middleware/cache-privacy'
@@ -293,14 +294,14 @@ app.notFound((c) => {
   )
 })
 
-app.onError((err, c) => {
-  console.error('[Edgekit Platform Error]:', err)
+app.onError(async (err, c) => {
+  const safeMessage = await publicErrorMessage(err, 'Erro inesperado no servidor.', 'Erro não tratado')
   return c.json(
     {
       success: false,
       error: {
         code: 'INTERNAL_SERVER_ERROR',
-        message: err.message || 'Erro inesperado no servidor',
+        message: safeMessage,
       },
     },
     500,

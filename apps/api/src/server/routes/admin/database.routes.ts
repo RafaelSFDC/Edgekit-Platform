@@ -8,6 +8,7 @@ import { requireAdminRole } from '../../auth/middleware'
 import { recordAudit } from '../../auth/audit'
 import { hashToken } from '../../auth/admin-auth'
 import { invalidateTableColumnsCache } from '../db.routes'
+import { publicErrorMessage } from '../../errors'
 
 export const databaseRoutes = new Hono<AppEnv>()
 
@@ -404,7 +405,7 @@ databaseRoutes.post('/tables', requireAdminRole('developer'), async (c) => {
       201,
     )
   } catch (err: any) {
-    return c.json({ success: false, error: { message: `Falha ao criar tabela: ${err.message}` } }, 500)
+    return c.json({ success: false, error: { message: await publicErrorMessage(err, 'Falha ao criar tabela.') } }, 500)
   }
 })
 
@@ -443,7 +444,7 @@ databaseRoutes.get('/tables/:name/schema', requireAdminRole('viewer'), async (c)
       },
     })
   } catch (err: any) {
-    return c.json({ success: false, error: { message: err.message } }, 500)
+    return c.json({ success: false, error: { message: await publicErrorMessage(err, 'Falha ao processar a operação no banco de dados.') } }, 500)
   }
 })
 
@@ -466,7 +467,7 @@ databaseRoutes.delete('/tables/:name', requireAdminRole('developer'), async (c) 
     await invalidateTableColumnsCache(tableName)
     return c.json({ success: true, message: `Tabela "${tableName}" excluída com sucesso.` })
   } catch (err: any) {
-    return c.json({ success: false, error: { message: err.message } }, 500)
+    return c.json({ success: false, error: { message: await publicErrorMessage(err, 'Falha ao processar a operação no banco de dados.') } }, 500)
   }
 })
 
@@ -505,7 +506,7 @@ databaseRoutes.post('/tables/:name/columns', requireAdminRole('developer'), asyn
     await invalidateTableColumnsCache(tableName)
     return c.json({ success: true, message: `Coluna "${colName}" adicionada à tabela "${tableName}".` })
   } catch (err: any) {
-    return c.json({ success: false, error: { message: err.message } }, 500)
+    return c.json({ success: false, error: { message: await publicErrorMessage(err, 'Falha ao processar a operação no banco de dados.') } }, 500)
   }
 })
 
@@ -629,6 +630,6 @@ databaseRoutes.post('/sql', requireAdminRole('admin'), async (c) => {
     }
   } catch (err: any) {
     await auditSql(500)
-    return c.json({ success: false, error: { message: err.message } }, 500)
+    return c.json({ success: false, error: { message: await publicErrorMessage(err, 'Falha ao processar a operação no banco de dados.') } }, 500)
   }
 })

@@ -8,6 +8,7 @@ import { requireAdminRole } from '../auth/middleware'
 import { computeWebhookSignature, type WebhookPayload } from '../realtime/webhooks'
 import { EgressBlockedError, safeFetch } from '../security/egress'
 import { CreateWebhookSchema, UpdateWebhookSchema } from '../schemas'
+import { publicErrorMessage } from '../errors'
 
 export const webhookRoutes = new Hono<AppEnv>()
 
@@ -206,7 +207,7 @@ webhookRoutes.post('/:id/test', requireAdminRole('admin'), async (c) => {
         success: false,
         error: {
           code: 'WEBHOOK_DELIVERY_FAILED',
-          message: err.message || 'Falha ao conectar com o endpoint do webhook.',
+          message: await publicErrorMessage(err, 'Falha ao conectar com o endpoint do webhook.'),
           latencyMs,
         },
       },

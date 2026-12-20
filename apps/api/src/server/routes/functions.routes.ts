@@ -2,6 +2,7 @@ import { Hono, type Context } from 'hono'
 import type { AppEnv } from '../types'
 import { getBindings, type AppBindings } from '../env'
 import { requireAdmin, requireAuth } from '../auth/middleware'
+import { isNonProductionEnvironment } from '../errors'
 import {
   listLocalFunctions,
   getLocalFunction,
@@ -127,7 +128,7 @@ functionsRoutes.all('/dynamic/:scriptName/*', requireAdmin(), async (c) => {
   } catch (err: any) {
     console.error(`[Edge Functions] Falha no Dynamic Worker "${scriptName}":`, err)
     const bindings = await getBindings()
-    const exposeDetails = bindings.ENVIRONMENT !== 'production'
+    const exposeDetails = isNonProductionEnvironment(bindings.ENVIRONMENT)
     return c.json(
       {
         success: false,
@@ -222,7 +223,7 @@ async function executeLocalFunction(c: Context<AppEnv>) {
     return response
   } catch (err: any) {
     console.error(`[Edge Functions] Erro na função local "${functionName}":`, err)
-    const exposeDetails = bindings.ENVIRONMENT !== 'production'
+    const exposeDetails = isNonProductionEnvironment(bindings.ENVIRONMENT)
     return c.json(
       {
         success: false,

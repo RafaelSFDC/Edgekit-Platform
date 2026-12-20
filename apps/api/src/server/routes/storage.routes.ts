@@ -25,6 +25,7 @@ import {
 } from '../storage/access'
 import { getRequestCaller } from '../auth/caller'
 import { requireAuth, requireAdmin } from '../auth/middleware'
+import { publicErrorMessage } from '../errors'
 
 export const storageRoutes = new Hono<AppEnv>()
 
@@ -320,7 +321,7 @@ storageRoutes.post('/:bucket/upload', requireAuth(), async (c) => {
       )
     }
     return c.json(
-      { success: false, error: { code: 'UPLOAD_FAILED', message: err.message } },
+      { success: false, error: { code: 'UPLOAD_FAILED', message: await publicErrorMessage(err, 'Falha ao processar o upload.') } },
       500,
     )
   }

@@ -4,6 +4,7 @@ import type { AppEnv } from '../types'
 import { getDatabaseRuntime, type AppDatabase } from '../db'
 import { ekTablePolicies } from '../db/schema'
 import { getBindings } from '../env'
+import { publicErrorMessage, PolicyDeniedError, ApiError } from '../errors'
 import { evaluateTablePolicy, type PolicyEvaluationResult, type CrudAction } from '../policies/engine'
 import { dispatchWebhooks } from '../realtime/webhooks'
 import { BatchMutationsSchema, StructuredQuerySchema, SAFE_IDENTIFIER } from '../schemas'
@@ -67,7 +68,7 @@ export async function invalidateTableColumnsCache(table?: string) {
 
 function sanitizeIdentifier(name: string): string {
   if (!SAFE_IDENTIFIER.test(name)) {
-    throw new Error(`Identificador inválido: "${name}"`)
+    throw new ApiError(`Identificador inválido: "${name}"`, 400, 'INVALID_IDENTIFIER')
   }
   return name
 }
@@ -91,7 +92,7 @@ async function resolveTableAccessWithEngine(
   // Tabelas de infraestrutura interna (_ek_*) e Better Auth só podem ser lidas via service_role ou admin do painel
   if (lowerTable.startsWith('_ek_') || SYSTEM_TABLES.has(lowerTable)) {
     if (!isPlatformAdmin) {
-      throw new Error(
+      throw new PolicyDeniedError(
         `Acesso negado: a tabela "${table}" pertence à infraestrutura da plataforma e não pode ser acessada pela Data API pública.`,
       )
     }
@@ -115,7 +116,9 @@ async function resolveTableAccessWithEngine(
 
   const result = evaluateTablePolicy(table, action, policy, c.var)
   if (!result.allowed) {
-    throw new Error(result.error || `Acesso negado na tabela "${table}".`)
+    const message = result.error || `Acesso negado na tabela "${table}".`
+    const status: 401 | 403 = message.startsWith('Autenticação necessária') ? 401 : 403
+    throw new PolicyDeniedError(message, status)
   }
 
   // Política mal configurada (coluna de dono inexistente) deve falhar como acesso negado,
@@ -124,13 +127,44 @@ async function resolveTableAccessWithEngine(
   if (result.ownerColumn && (result.whereCondition || action === 'insert')) {
     const columns = await getTableColumns(db, table)
     if (columns.size > 0 && !columns.has(result.ownerColumn.toLowerCase())) {
-      throw new Error(
+      throw new PolicyDeniedError(
         `Acesso negado: a coluna de dono "${result.ownerColumn}" configurada na política não existe na tabela "${table}".`,
       )
     }
   }
 
   return result
+}
+
+/**
+ * Resposta padronizada para erros de rota: negações de política preservam a mensagem
+ * e o status; falhas internas viram um código específico com 500 e mensagem sanitizada.
+ */
+async function policyAwareError(
+  c: Context<AppEnv>,
+  err: unknown,
+  fallbackCode: string,
+  forbiddenCode = 'FORBIDDEN',
+) {
+  const apiError = err instanceof ApiError ? err : null
+  const status = apiError?.status ?? 500
+  const code =
+    err instanceof PolicyDeniedError
+      ? status === 401
+        ? 'UNAUTHORIZED'
+        : forbiddenCode
+      : (apiError?.code ?? fallbackCode)
+
+  return c.json(
+    {
+      success: false,
+      error: {
+        code,
+        message: await publicErrorMessage(err, 'Falha ao processar a requisição no banco de dados.'),
+      },
+    },
+    status as any,
+  )
 }
 
 /**
@@ -333,14 +367,7 @@ dbRoutes.get('/:table', async (c) => {
   try {
     policyResult = await resolveTableAccessWithEngine(db, table, c, 'select')
   } catch (err: any) {
-    const isForbidden = err.message?.includes('Acesso negado') || err.message?.includes('Acesso restrito')
-    return c.json(
-      {
-        success: false,
-        error: { message: err.message, code: isForbidden ? 'FORBIDDEN_TABLE' : 'UNAUTHORIZED' },
-      },
-      isForbidden ? 403 : 401,
-    )
+    return policyAwareError(c, err, 'DB_QUERY_ERROR', 'FORBIDDEN_TABLE')
   }
 
   const query = c.req.query()
@@ -566,7 +593,7 @@ dbRoutes.get('/:table', async (c) => {
         success: false,
         error: {
           code: 'DB_QUERY_ERROR',
-          message: err.message,
+          message: await publicErrorMessage(err, 'Falha ao processar a requisição no banco de dados.'),
         },
       },
       500,
@@ -587,14 +614,7 @@ dbRoutes.post('/:table/query', async (c) => {
   try {
     policyResult = await resolveTableAccessWithEngine(db, table, c, 'select')
   } catch (err: any) {
-    const isForbidden = err.message?.includes('Acesso negado') || err.message?.includes('Acesso restrito')
-    return c.json(
-      {
-        success: false,
-        error: { message: err.message, code: isForbidden ? 'FORBIDDEN_TABLE' : 'UNAUTHORIZED' },
-      },
-      isForbidden ? 403 : 401,
-    )
+    return policyAwareError(c, err, 'DB_QUERY_ERROR', 'FORBIDDEN_TABLE')
   }
 
   const rawBody = await c.req.json().catch(() => ({}))
@@ -814,7 +834,7 @@ dbRoutes.post('/:table/query', async (c) => {
     return c.json(
       {
         success: false,
-        error: { code: 'DB_QUERY_ERROR', message: err.message },
+        error: { code: 'DB_QUERY_ERROR', message: await publicErrorMessage(err, 'Falha ao processar a requisição no banco de dados.') },
       },
       500,
     )
@@ -854,11 +874,7 @@ dbRoutes.get('/:table/:id', async (c) => {
     const rows = await expandRelations(db, table, rawRows, expandParam, c)
     return c.json({ success: true, data: rows[0] })
   } catch (err: any) {
-    const isForbidden = err.message?.includes('Acesso negado') || err.message?.includes('Acesso restrito')
-    return c.json(
-      { success: false, error: { code: isForbidden ? 'FORBIDDEN' : 'DB_ERROR', message: err.message } },
-      isForbidden ? 403 : 500,
-    )
+    return policyAwareError(c, err, 'DB_ERROR')
   }
 })
 
@@ -1035,11 +1051,7 @@ dbRoutes.post('/batch', async (c) => {
       200,
     )
   } catch (err: any) {
-    const isForbidden = err.message?.includes('Acesso negado') || err.message?.includes('Acesso restrito')
-    return c.json(
-      { success: false, error: { code: isForbidden ? 'FORBIDDEN' : 'BATCH_ERROR', message: err.message } },
-      isForbidden ? 403 : 500,
-    )
+    return policyAwareError(c, err, 'BATCH_ERROR')
   }
 })
 
@@ -1108,11 +1120,7 @@ dbRoutes.post('/:table', async (c) => {
       201,
     )
   } catch (err: any) {
-    const isForbidden = err.message?.includes('Acesso negado') || err.message?.includes('Acesso restrito')
-    return c.json(
-      { success: false, error: { code: isForbidden ? 'FORBIDDEN' : 'DB_INSERT_ERROR', message: err.message } },
-      isForbidden ? 403 : 500,
-    )
+    return policyAwareError(c, err, 'DB_INSERT_ERROR')
   }
 })
 
@@ -1188,11 +1196,7 @@ dbRoutes.patch('/:table/:id', async (c) => {
 
     return c.json({ success: true, data: updatedRecord })
   } catch (err: any) {
-    const isForbidden = err.message?.includes('Acesso negado') || err.message?.includes('Acesso restrito')
-    return c.json(
-      { success: false, error: { code: isForbidden ? 'FORBIDDEN' : 'DB_UPDATE_ERROR', message: err.message } },
-      isForbidden ? 403 : 500,
-    )
+    return policyAwareError(c, err, 'DB_UPDATE_ERROR')
   }
 })
 
@@ -1233,10 +1237,6 @@ dbRoutes.delete('/:table/:id', async (c) => {
 
     return c.json({ success: true, message: `Registro removido com sucesso de ${table}`, id })
   } catch (err: any) {
-    const isForbidden = err.message?.includes('Acesso negado') || err.message?.includes('Acesso restrito')
-    return c.json(
-      { success: false, error: { code: isForbidden ? 'FORBIDDEN' : 'DB_DELETE_ERROR', message: err.message } },
-      isForbidden ? 403 : 500,
-    )
+    return policyAwareError(c, err, 'DB_DELETE_ERROR')
   }
 })

@@ -5,6 +5,7 @@ import type { AppEnv } from '../../types'
 import { getDb } from '../../db'
 import { users, sessions, accounts, organizations, members } from '../../db/schema'
 import { requireAdminRole } from '../../auth/middleware'
+import { publicErrorMessage } from '../../errors'
 
 export const usersRoutes = new Hono<AppEnv>()
 
@@ -47,7 +48,7 @@ usersRoutes.post('/users', requireAdminRole('developer'), async (c) => {
       201,
     )
   } catch (err: any) {
-    return c.json({ success: false, error: { message: err.message || 'Falha ao criar usuário.' } }, 500)
+    return c.json({ success: false, error: { message: await publicErrorMessage(err, 'Falha ao criar usuário.') } }, 500)
   }
 })
 
