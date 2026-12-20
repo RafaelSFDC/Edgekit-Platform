@@ -626,17 +626,15 @@ export async function updateTablePolicy(
 }
 
 export async function fetchSecuritySettings(): Promise<SecuritySettings> {
-  try {
-    const { data } = await apiRequest<SecuritySettings>(
-      '/api/v1/admin/settings/security',
-      {
-        errorMessage: 'Falha ao obter configurações de segurança.',
-      }
-    );
-    return data || { allowedOrigins: [], allowedIps: [], blockExternalLocalhost: true };
-  } catch {
-    return { allowedOrigins: [], allowedIps: [], blockExternalLocalhost: true };
-  }
+  // Sem fallback silencioso: um erro precisa virar erro da query, para a UI não
+  // exibir defaults e sobrescrever a configuração real ao salvar.
+  const { data } = await apiRequest<SecuritySettings>(
+    '/api/v1/admin/settings/security',
+    {
+      errorMessage: 'Falha ao obter configurações de segurança.',
+    }
+  );
+  return data;
 }
 
 export async function updateSecuritySettings(

@@ -30,14 +30,19 @@ export interface SqlQueryResult {
   };
 }
 
+/** Linha de _ek_storage_objects como a Storage API devolve em /list. */
 export interface StorageFile {
+  id: string;
+  bucket: string;
   key: string;
+  name: string;
   size: number;
-  uploaded: string;
-  httpMetadata?: {
-    contentType?: string;
-  };
-  customMetadata?: Record<string, string>;
+  mimeType: string;
+  userId?: string | null;
+  isPublic: boolean;
+  metadata?: string | null;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface AdminUser {
@@ -94,7 +99,8 @@ export interface WebhookInfo {
   name: string;
   url: string;
   events: string;
-  secret?: string | null;
+  /** A API nunca devolve o segredo; apenas indica se está configurado. */
+  secretConfigured?: boolean;
   enabled: boolean;
   createdAt: string;
   updatedAt: string;

@@ -21,6 +21,7 @@ export interface AppBindings {
   APP_URL?: string
   CLOUDFLARE_PLAN?: 'free' | 'paid' | string
   ENABLE_FUNCTIONS?: 'true' | 'false' | string
+  ENABLE_DYNAMIC_WORKERS?: 'true' | 'false' | string
   AUTO_MIGRATE?: 'true' | 'false' | string
   DATABASE_URL?: string
   LOCAL_STORAGE_PATH?: string

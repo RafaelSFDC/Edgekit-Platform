@@ -176,14 +176,14 @@ export const FileExplorerGrid: React.FC<FileExplorerGridProps> = ({
               <tbody className="divide-y divide-border/50">
                 {filteredFiles.map((file) => {
                   const directUrl = `/api/v1/storage/${encodeURIComponent(bucket)}/file/${encodeURIComponent(file.key)}`;
-                  const isPub = file.isPublic !== false;
+                  const isPub = Boolean(file.isPublic);
 
                   return (
                     <tr key={file.key} className="hover:bg-muted/30 transition-colors group">
                       <td className="px-3.5 py-2.5">
                         <div className="flex items-center gap-2.5 min-w-0">
                           <div className="size-7 rounded-lg bg-muted/60 flex items-center justify-center shrink-0">
-                            {getFileIcon(file.mimeType || file.httpMetadata?.contentType)}
+                            {getFileIcon(file.mimeType)}
                           </div>
                           <div className="min-w-0 max-w-sm">
                             <p className="font-semibold text-foreground truncate font-mono text-[11px]">
@@ -200,7 +200,7 @@ export const FileExplorerGrid: React.FC<FileExplorerGridProps> = ({
 
                       <td className="px-3.5 py-2.5">
                         <Badge variant="secondary" className="text-[10px] font-mono">
-                          {file.mimeType || file.httpMetadata?.contentType || 'binary'}
+                          {file.mimeType || 'binary'}
                         </Badge>
                       </td>
 
@@ -219,13 +219,11 @@ export const FileExplorerGrid: React.FC<FileExplorerGridProps> = ({
                       </td>
 
                       <td className="px-3.5 py-2.5 text-muted-foreground font-mono text-[11px] whitespace-nowrap">
-                        {file.createdAt || file.uploaded
-                          ? new Date(file.createdAt || file.uploaded).toLocaleDateString()
-                          : '—'}
+                        {file.createdAt ? new Date(file.createdAt).toLocaleDateString() : '—'}
                       </td>
 
                       <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
-                        <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                        <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                           {/* Copiar URL direta */}
                           <Button
                             variant="ghost"

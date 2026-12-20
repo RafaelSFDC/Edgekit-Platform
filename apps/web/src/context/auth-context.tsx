@@ -8,6 +8,7 @@ import {
   checkSetupStatus,
   setUnauthorizedHandler,
 } from '../services/api';
+import { queryClient } from '../lib/query-client';
 import type { AdminUser } from '../types';
 
 interface AuthContextValue {
@@ -73,15 +74,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     checkAuth();
   }, [checkAuth]);
 
+  // Descarta dados em cache (queries, mutations) ao perder a sessão
+  const resetClientState = useCallback(() => {
+    queryClient.clear();
+    setIsAuthenticated(false);
+    setAdmin(null);
+    setApiKey(null);
+  }, []);
+
   // Resposta 401 em qualquer chamada derruba o estado local de sessão
   useEffect(() => {
-    setUnauthorizedHandler(() => {
-      setIsAuthenticated(false);
-      setAdmin(null);
-      setApiKey(null);
-    });
+    setUnauthorizedHandler(resetClientState);
     return () => setUnauthorizedHandler(null);
-  }, []);
+  }, [resetClientState]);
 
   const login = async (key: string): Promise<boolean> => {
     setIsLoggingIn(true);
@@ -131,10 +136,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = async () => {
-    await logoutAuth();
-    setApiKey(null);
-    setAdmin(null);
-    setIsAuthenticated(false);
+    try {
+      await logoutAuth();
+    } finally {
+      // Limpa o cache mesmo se a chamada falhar: dados de outra sessão não podem
+      // sobreviver ao logout.
+      resetClientState();
+    }
   };
 
   return (

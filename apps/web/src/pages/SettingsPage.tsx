@@ -27,7 +27,7 @@ export const SettingsPage: React.FC = () => {
   const { t } = useI18n();
   const { data: keys = [], isLoading } = usePlatformKeysQuery();
   const { data: publicConfig, isLoading: isLoadingPublicConfig } = usePublicConfigQuery();
-  const { data: securitySettings } = useSecuritySettingsQuery();
+  const { data: securitySettings, isError: isSecurityError } = useSecuritySettingsQuery();
   const updateSecurityMutation = useUpdateSecuritySettingsMutation();
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -195,6 +195,12 @@ export const SettingsPage: React.FC = () => {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-5">
+            {isSecurityError && (
+              <div role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                Não foi possível carregar a configuração atual. As alterações estão desabilitadas para
+                não sobrescrever os valores existentes.
+              </div>
+            )}
             {/* Origens CORS */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
@@ -332,7 +338,7 @@ export const SettingsPage: React.FC = () => {
             <div className="flex justify-end pt-2">
               <Button
                 onClick={handleSaveSecurity}
-                disabled={updateSecurityMutation.isPending}
+                disabled={updateSecurityMutation.isPending || !securitySettings}
                 className="gap-1.5 text-xs cursor-pointer"
               >
                 <Check className="size-3.5" />

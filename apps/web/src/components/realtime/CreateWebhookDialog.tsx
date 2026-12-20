@@ -34,6 +34,8 @@ export const CreateWebhookDialog: React.FC<CreateWebhookDialogProps> = ({
   const [customEvents, setCustomEvents] = useState('db:users:insert, db:users:update');
   const [enabled, setEnabled] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // Segredo exibido uma única vez após a criação (a API nunca o devolve depois)
+  const [createdSecret, setCreatedSecret] = useState<string | null>(null);
 
   const generateRandomSecret = () => {
     const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
@@ -63,18 +65,24 @@ export const CreateWebhookDialog: React.FC<CreateWebhookDialogProps> = ({
 
     try {
       setIsSubmitting(true);
-      await onSubmit({
+      const created = await onSubmit({
         name: name.trim(),
         url: url.trim(),
         events,
         secret: secret.trim() || undefined,
         enabled,
       });
+      const returnedSecret: string | undefined = created?.secret;
       setName('');
       setUrl('');
       setSecret('');
       setSelectedPreset('all');
-      onOpenChange(false);
+      if (returnedSecret) {
+        // Mantém o diálogo aberto para o usuário copiar o segredo (só aparece aqui)
+        setCreatedSecret(returnedSecret);
+      } else {
+        onOpenChange(false);
+      }
     } catch {
       // Erro já tratado no hook useWebhooks
     } finally {
@@ -83,7 +91,13 @@ export const CreateWebhookDialog: React.FC<CreateWebhookDialogProps> = ({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) setCreatedSecret(null);
+        onOpenChange(next);
+      }}
+    >
       <DialogContent className="sm:max-w-[480px]">
         <DialogHeader>
           <div className="flex items-center gap-2">
@@ -94,6 +108,44 @@ export const CreateWebhookDialog: React.FC<CreateWebhookDialogProps> = ({
           </div>
         </DialogHeader>
 
+        {createdSecret ? (
+          <div className="space-y-4 py-2">
+            <div className="rounded-lg border border-primary/30 bg-primary/5 p-3 space-y-2">
+              <p className="text-xs font-semibold text-foreground">
+                Webhook criado. Guarde o segredo HMAC agora:
+              </p>
+              <code className="block break-all rounded-md bg-muted/60 px-2 py-1.5 font-mono text-[11px] text-foreground">
+                {createdSecret}
+              </code>
+              <p className="text-[11px] text-muted-foreground">Ele não será exibido novamente.</p>
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="text-xs gap-1.5"
+                onClick={() => {
+                  navigator.clipboard.writeText(createdSecret);
+                  toast.success('Segredo copiado!');
+                }}
+              >
+                <KeyRound className="size-3.5" /> Copiar
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                className="text-xs"
+                onClick={() => {
+                  setCreatedSecret(null);
+                  onOpenChange(false);
+                }}
+              >
+                Concluir
+              </Button>
+            </div>
+          </div>
+        ) : (
         <form onSubmit={handleSubmit} className="space-y-4 py-2">
           <div>
             <label htmlFor="webhook-name-input" className="block text-xs font-semibold text-foreground mb-1.5">
@@ -244,6 +296,7 @@ export const CreateWebhookDialog: React.FC<CreateWebhookDialogProps> = ({
             </Button>
           </DialogFooter>
         </form>
+        )}
       </DialogContent>
     </Dialog>
   );

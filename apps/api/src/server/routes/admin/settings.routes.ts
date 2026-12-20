@@ -4,12 +4,12 @@ import type { AppEnv } from '../../types'
 import { getDb } from '../../db'
 import { ekSettings } from '../../db/schema'
 import { requireAdminRole } from '../../auth/middleware'
-import { getSecurityConfig, invalidateSecurityConfigCache } from '../../auth/security'
+import { getSecurityConfigStrict, invalidateSecurityConfigCache } from '../../auth/security'
 
 export const settingsRoutes = new Hono<AppEnv>()
 
 settingsRoutes.get('/settings/security', requireAdminRole('viewer'), async (c) => {
-  const config = await getSecurityConfig()
+  const config = await getSecurityConfigStrict()
   return c.json({ success: true, data: config })
 })
 

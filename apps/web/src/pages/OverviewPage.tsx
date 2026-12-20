@@ -59,7 +59,7 @@ const { data, error } = await client
           <div className="flex items-center gap-2">
             <Badge variant="outline" className="border-orange-500/30 bg-orange-500/10 text-orange-500 gap-1.5 py-1 px-3">
               <span className="size-2 rounded-full bg-orange-500 animate-pulse" />
-              Cloudflare Edge (Free Tier)
+              Cloudflare Edge ({plan.name || 'Free Tier'})
             </Badge>
             <a href="/docs" target="_blank" rel="noreferrer">
               <Button variant="outline" size="sm" className="gap-1.5 text-xs">

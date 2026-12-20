@@ -4,10 +4,6 @@ import {
   Plus,
   Trash2,
   Send,
-  Check,
-  Copy,
-  Eye,
-  EyeOff,
   Search,
   ExternalLink,
   ShieldCheck,
@@ -31,21 +27,7 @@ export const WebhooksManagerTab: React.FC = () => {
 
   const [search, setSearch] = useState('');
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
-  const [revealedSecrets, setRevealedSecrets] = useState<Record<string, boolean>>({});
-  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [testingId, setTestingId] = useState<string | null>(null);
-
-  const toggleRevealSecret = (id: string) => {
-    setRevealedSecrets((prev) => ({ ...prev, [id]: !prev[id] }));
-  };
-
-  const copySecret = (id: string, secret?: string | null) => {
-    if (!secret) return;
-    navigator.clipboard.writeText(secret);
-    setCopiedId(id);
-    toast.success('Segredo HMAC copiado!');
-    setTimeout(() => setCopiedId(null), 2000);
-  };
 
   const handleToggleEnabled = async (wh: WebhookInfo) => {
     try {
@@ -134,8 +116,6 @@ export const WebhooksManagerTab: React.FC = () => {
               eventsList = ['*'];
             }
 
-            const isRevealed = Boolean(revealedSecrets[wh.id]);
-
             return (
               <div
                 key={wh.id}
@@ -216,34 +196,14 @@ export const WebhooksManagerTab: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Secret HMAC */}
-                  {wh.secret && (
+                  {/* Secret HMAC: a API nunca devolve o valor, só se está configurado */}
+                  {wh.secretConfigured && (
                     <div className="flex items-center gap-1.5">
                       <ShieldCheck className="size-3.5 text-primary" />
                       <span className="text-muted-foreground">Segredo HMAC:</span>
-                      <code className="font-mono text-[10px] bg-muted/60 px-1.5 py-0.5 rounded-md text-foreground">
-                        {isRevealed ? wh.secret : '••••••••••••••••••••••••'}
-                      </code>
-                      <button
-                        type="button"
-                        onClick={() => toggleRevealSecret(wh.id)}
-                        className="text-muted-foreground hover:text-foreground p-0.5"
-                        title={isRevealed ? 'Ocultar' : 'Visualizar'}
-                      >
-                        {isRevealed ? <EyeOff className="size-3" /> : <Eye className="size-3" />}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => copySecret(wh.id, wh.secret)}
-                        className="text-muted-foreground hover:text-foreground p-0.5"
-                        title="Copiar segredo"
-                      >
-                        {copiedId === wh.id ? (
-                          <Check className="size-3 text-emerald-500" />
-                        ) : (
-                          <Copy className="size-3" />
-                        )}
-                      </button>
+                      <Badge variant="outline" className="text-[10px]">
+                        configurado
+                      </Badge>
                     </div>
                   )}
                 </div>

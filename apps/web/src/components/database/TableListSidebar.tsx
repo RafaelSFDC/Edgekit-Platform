@@ -117,7 +117,7 @@ export const TableListSidebar: React.FC<TableListSidebarProps> = ({
                       type="button"
                       aria-label="Excluir tabela"
                       onClick={() => onOpenDrop(tbl.name)}
-                      className="opacity-0 group-hover:opacity-100 p-1 text-muted-foreground hover:text-destructive transition-opacity cursor-pointer rounded-sm hover:bg-destructive/10"
+                      className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1 text-muted-foreground hover:text-destructive transition-opacity cursor-pointer rounded-sm hover:bg-destructive/10"
                     >
                       <Trash2 className="size-3" />
                     </button>

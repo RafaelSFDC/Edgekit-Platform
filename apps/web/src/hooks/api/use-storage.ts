@@ -68,8 +68,8 @@ export function useStorageFilesQuery(bucket = 'default') {
 export function useUploadFileMutation() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ bucket, file }: { bucket: string; file: File }) =>
-      uploadFile(bucket, file),
+    mutationFn: ({ bucket, file, folderPath }: { bucket: string; file: File; folderPath?: string }) =>
+      uploadFile(bucket, file, folderPath),
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({
         queryKey: queryKeys.storage.files(variables.bucket),

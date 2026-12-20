@@ -188,7 +188,7 @@ export const BucketListSidebar: React.FC<BucketListSidebarProps> = ({
                     type="button"
                     aria-label={`Configurar políticas do bucket ${b.name}`}
                     onClick={(e) => handleOpenEdit(b, e)}
-                    className="opacity-0 group-hover:opacity-100 p-1 text-muted-foreground hover:text-foreground transition-opacity cursor-pointer rounded-sm hover:bg-muted"
+                    className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1 text-muted-foreground hover:text-foreground transition-opacity cursor-pointer rounded-sm hover:bg-muted"
                   >
                     <Sliders className="size-3" />
                   </button>

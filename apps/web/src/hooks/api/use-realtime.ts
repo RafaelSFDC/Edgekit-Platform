@@ -2,6 +2,15 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { broadcastRealtime } from '../../services/api';
 import type { RealtimeMessage } from '../../types';
 
+function useDebouncedValue<T>(value: T, delayMs: number): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const id = setTimeout(() => setDebounced(value), delayMs);
+    return () => clearTimeout(id);
+  }, [value, delayMs]);
+  return debounced;
+}
+
 export function getWebSocketBaseUrl(): string {
   const apiBase =
     (typeof import.meta !== 'undefined' && import.meta.env
@@ -29,6 +38,8 @@ export function getWebSocketBaseUrl(): string {
 }
 
 export function useRealtimeStream(channel = 'global') {
+  // Digitar no inspetor não pode reabrir o WebSocket a cada tecla.
+  const connectionChannel = useDebouncedValue(channel, 300);
   const [messages, setMessages] = useState<RealtimeMessage[]>([]);
   const [status, setStatus] = useState<'connected' | 'connecting' | 'disconnected'>('disconnected');
   const wsRef = useRef<WebSocket | null>(null);
@@ -36,8 +47,14 @@ export function useRealtimeStream(channel = 'global') {
   const isUnmountedRef = useRef(false);
   const reconnectTimeoutRef = useRef<any>(null);
   const connectRef = useRef<() => void>(() => {});
+  // Cada conexão tem uma geração: o onclose de um socket substituído não pode
+  // agendar reconexão (senão dois sockets se realimentam para sempre).
+  const connectionGenerationRef = useRef(0);
 
   const connect = useCallback(() => {
+    const generation = ++connectionGenerationRef.current;
+    const isStale = () => generation !== connectionGenerationRef.current;
+
     if (wsRef.current) {
       try {
         wsRef.current.close();
@@ -54,13 +71,13 @@ export function useRealtimeStream(channel = 'global') {
     const wsBase = getWebSocketBaseUrl();
     // Autenticação do WebSocket via cookie HttpOnly (o navegador envia no handshake).
     // Nenhuma chave secreta vai na URL.
-    const wsUrl = `${wsBase}/api/v1/realtime/${encodeURIComponent(channel)}/ws?userName=AdminConsole`;
+    const wsUrl = `${wsBase}/api/v1/realtime/${encodeURIComponent(connectionChannel)}/ws?userName=AdminConsole`;
 
     try {
       const ws = new WebSocket(wsUrl);
 
       ws.onopen = () => {
-        if (isUnmountedRef.current) {
+        if (isStale() || isUnmountedRef.current) {
           try { ws.close(); } catch {}
           return;
         }
@@ -68,9 +85,9 @@ export function useRealtimeStream(channel = 'global') {
         setMessages((prev) => [
           {
             id: `sys_${Date.now()}`,
-            channel,
+            channel: connectionChannel,
             event: 'system:connected',
-            payload: { message: `Conectado ao canal "${channel}" via Durable Object` },
+            payload: { message: `Conectado ao canal "${connectionChannel}" via Durable Object` },
             timestamp: Date.now(),
           },
           ...prev,
@@ -78,11 +95,12 @@ export function useRealtimeStream(channel = 'global') {
       };
 
       ws.onmessage = (event) => {
+        if (isStale()) return;
         try {
           const parsed = JSON.parse(event.data);
           const msg: RealtimeMessage = {
             id: parsed.id || `msg_${Date.now()}${Math.random().toString(36).slice(2, 6)}`,
-            channel: parsed.channel || channel,
+            channel: parsed.channel || connectionChannel,
             event: parsed.event || 'broadcast',
             payload: parsed.payload || parsed.data || parsed,
             timestamp: parsed.timestamp || Date.now(),
@@ -92,7 +110,7 @@ export function useRealtimeStream(channel = 'global') {
           setMessages((prev) => [
             {
               id: `raw_${Date.now()}`,
-              channel,
+              channel: connectionChannel,
               event: 'raw',
               payload: event.data,
               timestamp: Date.now(),
@@ -103,10 +121,13 @@ export function useRealtimeStream(channel = 'global') {
       };
 
       ws.onerror = () => {
+        if (isStale()) return;
         setStatus('disconnected');
       };
 
       ws.onclose = () => {
+        // Socket antigo (canal trocado/desmontado): não agenda reconexão
+        if (isStale()) return;
         setStatus('disconnected');
         if (!isUnmountedRef.current) {
           reconnectTimeoutRef.current = setTimeout(() => {
@@ -121,7 +142,7 @@ export function useRealtimeStream(channel = 'global') {
     } catch {
       setStatus('disconnected');
     }
-  }, [channel]);
+  }, [connectionChannel]);
 
   useEffect(() => {
     connectRef.current = connect;
@@ -142,7 +163,8 @@ export function useRealtimeStream(channel = 'global') {
   const clearMessages = () => setMessages([]);
 
   const triggerBroadcast = async (eventName: string, payload: any) => {
-    return broadcastRealtime(channel, eventName, payload);
+    // Mesmo canal do socket ativo (o digitado só vale após o debounce)
+    return broadcastRealtime(connectionChannel, eventName, payload);
   };
 
   return {

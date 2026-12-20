@@ -131,23 +131,31 @@ export function isLoopbackIp(ip: string): boolean {
   )
 }
 
+async function loadSecurityConfig(): Promise<SecurityConfig> {
+  return securityConfigCache.get('config', async () => {
+    const db = await getDb()
+    const settings = await db.select().from(ekSettings).all()
+    const settingsMap = new Map(settings.map((s) => [s.key, s.value]))
+
+    const allowedOriginsRaw = settingsMap.get('security_allowed_origins') || '[]'
+    const allowedIpsRaw = settingsMap.get('security_allowed_ips') || '[]'
+    const blockExternalLocalhostRaw = settingsMap.get('security_block_external_localhost') || 'true'
+
+    return {
+      allowedOrigins: JSON.parse(allowedOriginsRaw),
+      allowedIps: JSON.parse(allowedIpsRaw),
+      blockExternalLocalhost: blockExternalLocalhostRaw === 'true',
+    }
+  })
+}
+
+/**
+ * Configuração para o enforcement de cada requisição: em falha de leitura usa
+ * os defaults restritivos (fail-safe) para não derrubar o tráfego.
+ */
 export async function getSecurityConfig(): Promise<SecurityConfig> {
   try {
-    return await securityConfigCache.get('config', async () => {
-      const db = await getDb()
-      const settings = await db.select().from(ekSettings).all()
-      const settingsMap = new Map(settings.map((s) => [s.key, s.value]))
-
-      const allowedOriginsRaw = settingsMap.get('security_allowed_origins') || '[]'
-      const allowedIpsRaw = settingsMap.get('security_allowed_ips') || '[]'
-      const blockExternalLocalhostRaw = settingsMap.get('security_block_external_localhost') || 'true'
-
-      return {
-        allowedOrigins: JSON.parse(allowedOriginsRaw),
-        allowedIps: JSON.parse(allowedIpsRaw),
-        blockExternalLocalhost: blockExternalLocalhostRaw === 'true',
-      }
-    })
+    return await loadSecurityConfig()
   } catch {
     return {
       allowedOrigins: [],
@@ -155,6 +163,14 @@ export async function getSecurityConfig(): Promise<SecurityConfig> {
       blockExternalLocalhost: true,
     }
   }
+}
+
+/**
+ * Configuração para o painel administrativo: propaga a falha de leitura para a
+ * UI não exibir defaults como se fossem a configuração real (e depois salvá-los por cima).
+ */
+export async function getSecurityConfigStrict(): Promise<SecurityConfig> {
+  return loadSecurityConfig()
 }
 
 export async function invalidateSecurityConfigCache() {

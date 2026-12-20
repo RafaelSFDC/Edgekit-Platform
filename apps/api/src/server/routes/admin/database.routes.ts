@@ -3,6 +3,7 @@ import { count, eq, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { AppEnv } from '../../types'
 import { getDb } from '../../db'
+import { getBindings } from '../../env'
 import { ekTablePolicies, ekStorageObjects, users } from '../../db/schema'
 import { requireAdminRole } from '../../auth/middleware'
 import { recordAudit } from '../../auth/audit'
@@ -207,12 +208,31 @@ databaseRoutes.get('/stats', requireAdminRole('viewer'), async (c) => {
     sql`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_ek_%' AND name NOT LIKE 'drizzle_%'`,
   )
 
+  // Plano real do deployment: o painel mostra isso em vez de defaults inventados.
+  const bindings = await getBindings()
+  const tier = String(bindings.CLOUDFLARE_PLAN || '').toLowerCase() === 'paid' ? 'Paid' : 'Free Tier'
+  const dynamicWorkersEnabled = String(bindings.ENABLE_DYNAMIC_WORKERS || '').toLowerCase() === 'true'
+
   return c.json({
     success: true,
     data: {
       totalUsers: usersCountRes?.count ?? 0,
       totalFiles: filesCount,
       totalTables: tablesRes.length,
+      plan: {
+        name: tier,
+        tier,
+        features: {
+          d1Database: { enabled: true, tier, details: '' },
+          r2Storage: { enabled: true, tier, details: '' },
+          realtimeDurableObjects: { enabled: true, tier, details: '' },
+          dynamicWorkers: {
+            enabled: dynamicWorkersEnabled,
+            tier,
+            upgradeNotice: dynamicWorkersEnabled ? undefined : 'Requer plano pago e ENABLE_DYNAMIC_WORKERS=true.',
+          },
+        },
+      },
     },
   })
 })

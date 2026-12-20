@@ -37,8 +37,8 @@ export const StoragePage: React.FC = () => {
     refetchBuckets();
   };
 
-  const handleUploadFile = async (file: File) => {
-    await uploadMutation.mutateAsync({ bucket: selectedBucket, file });
+  const handleUploadFile = async (file: File, pathPrefix?: string) => {
+    await uploadMutation.mutateAsync({ bucket: selectedBucket, file, folderPath: pathPrefix });
     refetchFiles();
   };
 

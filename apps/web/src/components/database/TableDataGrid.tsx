@@ -270,13 +270,21 @@ export const TableDataGrid: React.FC<TableDataGridProps> = ({
                         return (
                           <TableCell
                             key={col}
+                            tabIndex={0}
                             onClick={() => handleCopyCell(val, cellKey)}
-                            title="Clique para copiar conteúdo"
-                            className="px-3 py-2 cursor-pointer font-mono text-[11px] relative group/cell"
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                handleCopyCell(val, cellKey);
+                              }
+                            }}
+                            title="Clique (ou Enter) para copiar conteúdo"
+                            aria-label={`Copiar valor da coluna ${col}`}
+                            className="px-3 py-2 cursor-pointer font-mono text-[11px] relative group/cell focus:outline-none focus-visible:ring-1 focus-visible:ring-primary"
                           >
                             <div className="flex items-center justify-between gap-1">
                               {displayVal}
-                              <span className="opacity-0 group-hover/cell:opacity-100 transition-opacity ml-1">
+                              <span className="opacity-0 group-hover/cell:opacity-100 group-focus-within/cell:opacity-100 transition-opacity ml-1">
                                 {copiedCell === cellKey ? (
                                   <Check className="size-3 text-emerald-500" />
                                 ) : (
@@ -288,7 +296,7 @@ export const TableDataGrid: React.FC<TableDataGridProps> = ({
                         );
                       })}
                       <TableCell className="px-3 py-2 text-right whitespace-nowrap">
-                        <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                        <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                           {rowId && !isSystemTable && (
                             <>
                               <Button
