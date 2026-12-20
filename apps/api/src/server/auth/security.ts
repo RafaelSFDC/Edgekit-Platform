@@ -3,6 +3,8 @@ import type { AppEnv } from '../types'
 import { getDb } from '../db'
 import { getBindings } from '../env'
 import { ekSettings } from '../db/schema'
+import { EpochCache } from '../cache/epoch-cache'
+import { bumpCacheEpoch, readCacheEpoch } from '../cache/cache-epoch'
 
 export interface SecurityConfig {
   allowedOrigins: string[]
@@ -10,8 +12,11 @@ export interface SecurityConfig {
   blockExternalLocalhost: boolean
 }
 
-let cachedSecurityConfig: SecurityConfig | null = null
-let cacheExpiresAt = 0
+const securityConfigCache = new EpochCache({
+  defaultTtlMs: 10000,
+  epochTtlMs: 5000,
+  readEpoch: () => readCacheEpoch('security_config'),
+})
 
 const LOCAL_ORIGIN_REGEX = /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?$/i
 
@@ -127,27 +132,22 @@ export function isLoopbackIp(ip: string): boolean {
 }
 
 export async function getSecurityConfig(): Promise<SecurityConfig> {
-  const now = Date.now()
-  if (cachedSecurityConfig && cacheExpiresAt > now) {
-    return cachedSecurityConfig
-  }
-
   try {
-    const db = await getDb()
-    const settings = await db.select().from(ekSettings).all()
-    const settingsMap = new Map(settings.map((s) => [s.key, s.value]))
+    return await securityConfigCache.get('config', async () => {
+      const db = await getDb()
+      const settings = await db.select().from(ekSettings).all()
+      const settingsMap = new Map(settings.map((s) => [s.key, s.value]))
 
-    const allowedOriginsRaw = settingsMap.get('security_allowed_origins') || '[]'
-    const allowedIpsRaw = settingsMap.get('security_allowed_ips') || '[]'
-    const blockExternalLocalhostRaw = settingsMap.get('security_block_external_localhost') || 'true'
+      const allowedOriginsRaw = settingsMap.get('security_allowed_origins') || '[]'
+      const allowedIpsRaw = settingsMap.get('security_allowed_ips') || '[]'
+      const blockExternalLocalhostRaw = settingsMap.get('security_block_external_localhost') || 'true'
 
-    cachedSecurityConfig = {
-      allowedOrigins: JSON.parse(allowedOriginsRaw),
-      allowedIps: JSON.parse(allowedIpsRaw),
-      blockExternalLocalhost: blockExternalLocalhostRaw === 'true',
-    }
-    cacheExpiresAt = now + 10000 // Cache por 10 segundos
-    return cachedSecurityConfig
+      return {
+        allowedOrigins: JSON.parse(allowedOriginsRaw),
+        allowedIps: JSON.parse(allowedIpsRaw),
+        blockExternalLocalhost: blockExternalLocalhostRaw === 'true',
+      }
+    })
   } catch {
     return {
       allowedOrigins: [],
@@ -157,9 +157,14 @@ export async function getSecurityConfig(): Promise<SecurityConfig> {
   }
 }
 
-export function invalidateSecurityConfigCache() {
-  cachedSecurityConfig = null
-  cacheExpiresAt = 0
+export async function invalidateSecurityConfigCache() {
+  // Invalida imediatamente neste isolate e propaga o epoch para os demais
+  securityConfigCache.invalidate()
+  try {
+    await bumpCacheEpoch('security_config')
+  } catch (err) {
+    console.warn('[Cache] Falha ao invalidar epoch de segurança:', err)
+  }
 }
 
 export async function checkIpAccess(c: Context<AppEnv>): Promise<{ allowed: boolean; reason?: string }> {

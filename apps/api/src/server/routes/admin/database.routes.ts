@@ -393,7 +393,7 @@ databaseRoutes.post('/tables', requireAdminRole('developer'), async (c) => {
       updatedAt: now,
     })
 
-    invalidateTableColumnsCache(tableName)
+    await invalidateTableColumnsCache(tableName)
 
     return c.json(
       {
@@ -463,7 +463,7 @@ databaseRoutes.delete('/tables/:name', requireAdminRole('developer'), async (c) 
   try {
     await db.run(sql.raw(`DROP TABLE \`${tableName}\``))
     await db.delete(ekTablePolicies).where(eq(ekTablePolicies.tableName, tableName)).catch(() => {})
-    invalidateTableColumnsCache(tableName)
+    await invalidateTableColumnsCache(tableName)
     return c.json({ success: true, message: `Tabela "${tableName}" excluída com sucesso.` })
   } catch (err: any) {
     return c.json({ success: false, error: { message: err.message } }, 500)
@@ -502,7 +502,7 @@ databaseRoutes.post('/tables/:name/columns', requireAdminRole('developer'), asyn
   const db = await getDb()
   try {
     await db.run(sql.raw(alterSql))
-    invalidateTableColumnsCache(tableName)
+    await invalidateTableColumnsCache(tableName)
     return c.json({ success: true, message: `Coluna "${colName}" adicionada à tabela "${tableName}".` })
   } catch (err: any) {
     return c.json({ success: false, error: { message: err.message } }, 500)

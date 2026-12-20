@@ -41,7 +41,7 @@ settingsRoutes.put('/settings/security', requireAdminRole('admin'), async (c) =>
     upsertSetting('security_block_external_localhost', String(blockExternalLocalhost)),
   ])
 
-  invalidateSecurityConfigCache()
+  await invalidateSecurityConfigCache()
 
   return c.json({
     success: true,

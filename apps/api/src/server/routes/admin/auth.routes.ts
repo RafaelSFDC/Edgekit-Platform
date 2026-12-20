@@ -239,7 +239,7 @@ authRoutes.post('/login', async (c) => {
       )
     }
 
-    invalidateTableColumnsCache()
+    await invalidateTableColumnsCache()
 
     await recordAudit(c, {
       action: 'admin.login',

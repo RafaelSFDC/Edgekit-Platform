@@ -7,6 +7,7 @@ import { nanoid } from 'nanoid'
 import { getBindings } from '../env'
 import { bundledMigrations } from './d1-dev-migrations.generated'
 import { getD1Session } from './d1-session'
+import { coalesceD1 } from './coalescing-d1'
 import * as schema from './schema'
 
 export type AppDatabase = BaseSQLiteDatabase<
@@ -182,8 +183,9 @@ export async function getDatabaseRuntime(): Promise<DatabaseRuntime> {
   if (bindings.DB) {
     // Quando há uma sessão D1 do request (Sessions API), as queries passam por ela
     // para garantir read-your-writes; o bootstrap de migrações usa o binding direto.
+    // O wrapper coalesce SELECTs concorrentes em um único batch().
     const session = getD1Session()
-    const d1Binding: unknown = session?.db ?? bindings.DB
+    const d1Binding: unknown = coalesceD1((session?.db ?? bindings.DB) as any)
 
     if (!d1DbInstance || d1DatabaseBinding !== d1Binding) {
       d1DbInstance = drizzleD1(d1Binding as any, { schema })

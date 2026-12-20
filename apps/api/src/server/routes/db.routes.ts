@@ -28,38 +28,40 @@ const SYSTEM_TABLES = new Set([
   '__d1_migrations',
 ])
 
-const tableColumnsCache = new Map<string, { columns: Set<string>; cachedAt: number }>()
-const CACHE_TTL_MS = 60000
+import { EpochCache } from '../cache/epoch-cache'
+import { bumpCacheEpoch, readCacheEpoch } from '../cache/cache-epoch'
+
+const tableColumnsCache = new EpochCache({
+  defaultTtlMs: 60000,
+  epochTtlMs: 5000,
+  readEpoch: () => readCacheEpoch('table_columns'),
+})
 
 export async function getTableColumns(db: AppDatabase, table: string): Promise<Set<string>> {
-  const cached = tableColumnsCache.get(table)
-  const now = Date.now()
-  if (cached && now - cached.cachedAt < CACHE_TTL_MS) {
-    return cached.columns
-  }
-
   try {
-    const rawInfo: any[] = await db.all(sql.raw(`PRAGMA table_info(\`${table}\`)`))
-    const columns = new Set<string>()
-    if (Array.isArray(rawInfo)) {
-      for (const col of rawInfo) {
-        if (col && typeof col.name === 'string') {
-          columns.add(col.name.toLowerCase())
+    return await tableColumnsCache.get(table, async () => {
+      const rawInfo: any[] = await db.all(sql.raw(`PRAGMA table_info(\`${table}\`)`))
+      const columns = new Set<string>()
+      if (Array.isArray(rawInfo)) {
+        for (const col of rawInfo) {
+          if (col && typeof col.name === 'string') {
+            columns.add(col.name.toLowerCase())
+          }
         }
       }
-    }
-    tableColumnsCache.set(table, { columns, cachedAt: now })
-    return columns
+      return columns
+    })
   } catch {
     return new Set<string>()
   }
 }
 
-export function invalidateTableColumnsCache(table?: string) {
-  if (table) {
-    tableColumnsCache.delete(table)
-  } else {
-    tableColumnsCache.clear()
+export async function invalidateTableColumnsCache(table?: string) {
+  tableColumnsCache.invalidate(table)
+  try {
+    await bumpCacheEpoch('table_columns')
+  } catch (err) {
+    console.warn('[Cache] Falha ao invalidar epoch de colunas:', err)
   }
 }
 
