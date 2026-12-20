@@ -4,7 +4,7 @@ import { nanoid } from 'nanoid'
 import type { AppEnv } from '../../types'
 import { getDb } from '../../db'
 import { ekTablePolicies, ekStorageObjects, users } from '../../db/schema'
-import { requireAdmin } from '../../auth/middleware'
+import { requireAdminRole } from '../../auth/middleware'
 import { invalidateTableColumnsCache } from '../db.routes'
 
 export const databaseRoutes = new Hono<AppEnv>()
@@ -26,7 +26,156 @@ const PROTECTED_SYSTEM_TABLES = new Set([
   'drizzle_migrations',
   'sqlite_master',
   'sqlite_sequence',
+  // Better Auth core tables: derrubá-las inutiliza a autenticação da plataforma
+  'users',
+  'user',
+  'sessions',
+  'session',
+  'accounts',
+  'account',
+  'verifications',
+  'verification',
+  'organizations',
+  'organization',
+  'members',
+  'member',
+  'invitations',
+  'invitation',
+  'two_factors',
+  'twofactor',
+  'passkeys',
+  'passkey',
+  'jwks',
 ])
+
+const SAFE_DEFAULT_VALUE =
+  /^(?:-?\d+(?:\.\d+)?|NULL|TRUE|FALSE|CURRENT_TIMESTAMP|CURRENT_DATE|CURRENT_TIME|'(?:[^']|'')*')$/i
+
+function validateDefaultValue(value: unknown): string | null {
+  if (value === undefined || value === null || value === '') return null
+  const raw = String(value).trim()
+  if (!SAFE_DEFAULT_VALUE.test(raw)) {
+    return `Valor DEFAULT inválido: "${raw}". Use número, string entre aspas simples, NULL, TRUE/FALSE ou CURRENT_TIMESTAMP.`
+  }
+  return null
+}
+
+const ALLOWED_READ_PRAGMAS = new Set([
+  'TABLE_INFO',
+  'TABLE_XINFO',
+  'FOREIGN_KEY_LIST',
+  'INDEX_LIST',
+  'INDEX_INFO',
+  'DATABASE_LIST',
+])
+
+const MUTATION_KEYWORDS = new Set([
+  'UPDATE',
+  'DELETE',
+  'DROP',
+  'ALTER',
+  'INSERT',
+  'REPLACE',
+  'CREATE',
+  'ATTACH',
+  'DETACH',
+  'VACUUM',
+  'REINDEX',
+  'TRUNCATE',
+])
+
+interface SqlToken {
+  type: 'word' | 'identifier' | 'string' | 'punct'
+  value: string
+}
+
+/**
+ * Tokenizador SQL mínimo, quote-aware: separa strings ('...'), identificadores
+ * ("...", `...`, [...]) e remove comentários (-- e /* *\/) respeitando o contexto.
+ * Um comentário dentro de string literal NÃO é tratado como comentário.
+ */
+function tokenizeSql(query: string): SqlToken[] {
+  const tokens: SqlToken[] = []
+  const n = query.length
+  let i = 0
+
+  while (i < n) {
+    const ch = query[i]
+
+    if (/\s/.test(ch)) {
+      i++
+      continue
+    }
+
+    if (ch === '-' && query[i + 1] === '-') {
+      const newline = query.indexOf('\n', i)
+      i = newline === -1 ? n : newline + 1
+      continue
+    }
+
+    if (ch === '/' && query[i + 1] === '*') {
+      const end = query.indexOf('*/', i + 2)
+      i = end === -1 ? n : end + 2
+      continue
+    }
+
+    if (ch === "'") {
+      let j = i + 1
+      while (j < n) {
+        if (query[j] === "'") {
+          if (query[j + 1] === "'") {
+            j += 2
+            continue
+          }
+          break
+        }
+        j++
+      }
+      tokens.push({ type: 'string', value: query.slice(i, Math.min(j + 1, n)) })
+      i = j + 1
+      continue
+    }
+
+    if (ch === '"' || ch === '`') {
+      const quote = ch
+      let j = i + 1
+      while (j < n) {
+        if (query[j] === quote) {
+          if (query[j + 1] === quote) {
+            j += 2
+            continue
+          }
+          break
+        }
+        j++
+      }
+      tokens.push({ type: 'identifier', value: query.slice(i + 1, j) })
+      i = j + 1
+      continue
+    }
+
+    if (ch === '[') {
+      const end = query.indexOf(']', i + 1)
+      const stop = end === -1 ? n : end
+      tokens.push({ type: 'identifier', value: query.slice(i + 1, stop) })
+      i = stop + 1
+      continue
+    }
+
+    if (/[A-Za-z0-9_$]/.test(ch)) {
+      let j = i
+      while (j < n && /[A-Za-z0-9_$]/.test(query[j])) j++
+      tokens.push({ type: 'word', value: query.slice(i, j) })
+      i = j
+      continue
+    }
+
+    tokens.push({ type: 'punct', value: ch })
+    i++
+  }
+
+  return tokens
+}
 
 function mapSqliteTypeToTs(type: string): string {
   const t = (type || 'TEXT').toUpperCase()
@@ -39,7 +188,7 @@ function mapSqliteTypeToTs(type: string): string {
 }
 
 // Estatísticas e Painel
-databaseRoutes.get('/stats', requireAdmin(), async (c) => {
+databaseRoutes.get('/stats', requireAdminRole('viewer'), async (c) => {
   const db = await getDb()
 
   let filesCount = 0
@@ -66,7 +215,7 @@ databaseRoutes.get('/stats', requireAdmin(), async (c) => {
 })
 
 // Listar tabelas disponíveis para o desenvolvedor
-databaseRoutes.get('/tables', requireAdmin(), async (c) => {
+databaseRoutes.get('/tables', requireAdminRole('viewer'), async (c) => {
   const db = await getDb()
   const rows: any = await db.all(
     sql`SELECT name, sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_ek_%' AND name NOT LIKE 'drizzle_%' ORDER BY name ASC`,
@@ -91,7 +240,7 @@ databaseRoutes.get('/tables', requireAdmin(), async (c) => {
 })
 
 // Gerador de tipos TypeScript a partir do schema (Seção 16.1)
-databaseRoutes.get('/schema/types', requireAdmin(), async (c) => {
+databaseRoutes.get('/schema/types', requireAdminRole('viewer'), async (c) => {
   const db = await getDb()
   const rows: any[] = await db.all(
     sql`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_ek_%' AND name NOT LIKE 'drizzle_%' ORDER BY name ASC`,
@@ -139,7 +288,7 @@ databaseRoutes.get('/schema/types', requireAdmin(), async (c) => {
 })
 
 // Criar nova tabela visualmente
-databaseRoutes.post('/tables', requireAdmin(), async (c) => {
+databaseRoutes.post('/tables', requireAdminRole('developer'), async (c) => {
   const body = await c.req.json().catch(() => ({}))
   const tableName = (body.name || '').trim()
 
@@ -186,6 +335,10 @@ databaseRoutes.post('/tables', requireAdmin(), async (c) => {
       def += ' UNIQUE'
     }
     if (col.defaultValue !== undefined && col.defaultValue !== '') {
+      const defaultError = validateDefaultValue(col.defaultValue)
+      if (defaultError) {
+        return c.json({ success: false, error: { message: defaultError } }, 400)
+      }
       def += ` DEFAULT ${col.defaultValue}`
     }
 
@@ -254,7 +407,7 @@ databaseRoutes.post('/tables', requireAdmin(), async (c) => {
 })
 
 // Obter esquema e relacionamentos de uma tabela (Declarativo)
-databaseRoutes.get('/tables/:name/schema', requireAdmin(), async (c) => {
+databaseRoutes.get('/tables/:name/schema', requireAdminRole('viewer'), async (c) => {
   const tableName = c.req.param('name').trim()
   if (!SAFE_NAME.test(tableName)) {
     return c.json({ success: false, error: { message: 'Nome de tabela inválido.' } }, 400)
@@ -293,7 +446,7 @@ databaseRoutes.get('/tables/:name/schema', requireAdmin(), async (c) => {
 })
 
 // Excluir tabela
-databaseRoutes.delete('/tables/:name', requireAdmin(), async (c) => {
+databaseRoutes.delete('/tables/:name', requireAdminRole('developer'), async (c) => {
   const tableName = c.req.param('name').trim()
 
   if (!SAFE_NAME.test(tableName)) {
@@ -316,7 +469,7 @@ databaseRoutes.delete('/tables/:name', requireAdmin(), async (c) => {
 })
 
 // Adicionar coluna a tabela existente
-databaseRoutes.post('/tables/:name/columns', requireAdmin(), async (c) => {
+databaseRoutes.post('/tables/:name/columns', requireAdminRole('developer'), async (c) => {
   const tableName = c.req.param('name').trim()
   const body = await c.req.json().catch(() => ({}))
   const colName = (body.name || '').trim()
@@ -337,6 +490,10 @@ databaseRoutes.post('/tables/:name/columns', requireAdmin(), async (c) => {
   const typeKeyword = colType === 'JSON' ? 'TEXT' : colType
   let alterSql = `ALTER TABLE \`${tableName}\` ADD COLUMN \`${colName}\` ${typeKeyword}`
   if (body.defaultValue !== undefined && body.defaultValue !== '') {
+    const defaultError = validateDefaultValue(body.defaultValue)
+    if (defaultError) {
+      return c.json({ success: false, error: { message: defaultError } }, 400)
+    }
     alterSql += ` DEFAULT ${body.defaultValue}`
   }
 
@@ -351,7 +508,7 @@ databaseRoutes.post('/tables/:name/columns', requireAdmin(), async (c) => {
 })
 
 // SQL Runner Seguro (com Guardrail contra mutação em tabelas de autenticação/chaves)
-databaseRoutes.post('/sql', requireAdmin(), async (c) => {
+databaseRoutes.post('/sql', requireAdminRole('admin'), async (c) => {
   const body = await c.req.json().catch(() => ({}))
   const rawQuery = (body.query || '').trim()
 
@@ -359,27 +516,74 @@ databaseRoutes.post('/sql', requireAdmin(), async (c) => {
     return c.json({ success: false, error: { message: 'Query SQL vazia.' } }, 400)
   }
 
-  // Guardrail de Segurança: Bloqueia mutações arbitrárias em _ek_admins e _ek_api_keys
-  const upper = rawQuery.toUpperCase()
-  const isMutation =
-    upper.includes('UPDATE') ||
-    upper.includes('DELETE') ||
-    upper.includes('DROP') ||
-    upper.includes('ALTER') ||
-    upper.includes('INSERT')
+  // Normaliza via tokenizador quote-aware: strings não confundem comentários nem keywords.
+  const tokens = tokenizeSql(rawQuery)
+  const codeTokens = tokens.filter((token) => token.type !== 'string')
+  const plainWords = codeTokens
+    .filter((token) => token.type === 'word')
+    .map((token) => token.value.toUpperCase())
+  const referencedNames = codeTokens
+    .filter((token) => token.type === 'word' || token.type === 'identifier')
+    .map((token) => token.value.toUpperCase())
 
-  if (isMutation) {
-    const hitsCriticalTable =
-      upper.includes('_EK_') ||
-      /\b_ek_[a-z0-9_]*\b/i.test(rawQuery)
+  const firstKeyword = plainWords[0] ?? ''
 
-    if (hitsCriticalTable) {
+  // Múltiplos statements: apenas um ';' final opcional é permitido.
+  const semicolonIndexes = codeTokens
+    .map((token, index) => (token.type === 'punct' && token.value === ';' ? index : -1))
+    .filter((index) => index >= 0)
+  const onlyTrailingSemicolon =
+    semicolonIndexes.length === 0 ||
+    (semicolonIndexes.length === 1 && semicolonIndexes[0] === codeTokens.length - 1)
+
+  if (!onlyTrailingSemicolon) {
+    return c.json(
+      {
+        success: false,
+        error: {
+          code: 'MULTIPLE_STATEMENTS',
+          message: 'Apenas um statement SQL por execução é permitido.',
+        },
+      },
+      400,
+    )
+  }
+
+  if (firstKeyword === 'PRAGMA') {
+    const pragmaTarget = plainWords[1] ?? ''
+    if (!ALLOWED_READ_PRAGMAS.has(pragmaTarget)) {
+      return c.json(
+        {
+          success: false,
+          error: {
+            code: 'PRAGMA_NOT_ALLOWED',
+            message: `PRAGMA "${pragmaTarget}" não é permitido. Use /admin/tables e /admin/tables/:name/schema para inspecionar o schema.`,
+          },
+        },
+        400,
+      )
+    }
+  }
+
+  // Guardrail de Segurança: Bloqueia mutações em tabelas _ek_*/sqlite_* ou do Better Auth
+  const hasMutationKeyword = plainWords.some((word) => MUTATION_KEYWORDS.has(word))
+
+  if (hasMutationKeyword) {
+    const hitsProtectedTable = referencedNames.some(
+      (name) =>
+        name.startsWith('_EK_') ||
+        name.startsWith('SQLITE_') ||
+        PROTECTED_SYSTEM_TABLES.has(name.toLowerCase()),
+    )
+
+    if (hitsProtectedTable) {
       return c.json(
         {
           success: false,
           error: {
             code: 'FORBIDDEN_MUTATION',
-            message: 'Mutações diretas em tabelas do sistema (_ek_*) são bloqueadas pelo guardrail de segurança.',
+            message:
+              'Mutações diretas em tabelas do sistema (_ek_*), do SQLite ou de autenticação são bloqueadas pelo guardrail de segurança.',
           },
         },
         403,
@@ -389,8 +593,12 @@ databaseRoutes.post('/sql', requireAdmin(), async (c) => {
 
   const db = await getDb()
   try {
-    const isSelect = upper.startsWith('SELECT') || upper.startsWith('PRAGMA')
-    if (isSelect) {
+    const isReadOnly =
+      firstKeyword === 'SELECT' ||
+      firstKeyword === 'EXPLAIN' ||
+      firstKeyword === 'PRAGMA' ||
+      (firstKeyword === 'WITH' && !hasMutationKeyword)
+    if (isReadOnly) {
       const results = await db.all(sql.raw(rawQuery))
       return c.json({ success: true, isSelect: true, rows: results, rowCount: results.length })
     } else {

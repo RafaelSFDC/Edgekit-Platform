@@ -165,3 +165,57 @@ export function requireAuth(): MiddlewareHandler<AppEnv> {
     await next()
   }
 }
+
+export type AdminRole = 'owner' | 'admin' | 'developer' | 'viewer'
+
+const ADMIN_ROLE_LEVELS: Record<AdminRole, number> = {
+  viewer: 1,
+  developer: 2,
+  admin: 3,
+  owner: 4,
+}
+
+/**
+ * Exige um papel mínimo de administrador (hierarquia owner > admin > developer > viewer).
+ * A service_role key de backend continua com bypass total.
+ */
+export function requireAdminRole(minimum: AdminRole): MiddlewareHandler<AppEnv> {
+  return async (c, next) => {
+    const admin = c.get('admin')
+    const apiKey = c.get('apiKey')
+
+    if (apiKey?.type === 'service_role') {
+      await next()
+      return
+    }
+
+    if (!admin) {
+      return c.json(
+        {
+          success: false,
+          error: {
+            code: 'FORBIDDEN',
+            message: 'Acesso restrito a administradores da plataforma ou service_role_key.',
+          },
+        },
+        403,
+      )
+    }
+
+    const currentLevel = ADMIN_ROLE_LEVELS[admin.role as AdminRole] ?? 0
+    if (currentLevel < ADMIN_ROLE_LEVELS[minimum]) {
+      return c.json(
+        {
+          success: false,
+          error: {
+            code: 'FORBIDDEN_ROLE',
+            message: `Ação restrita a administradores com papel "${minimum}" ou superior.`,
+          },
+        },
+        403,
+      )
+    }
+
+    await next()
+  }
+}

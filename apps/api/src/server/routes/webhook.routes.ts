@@ -4,14 +4,14 @@ import { nanoid } from 'nanoid'
 import type { AppEnv } from '../types'
 import { getDb } from '../db'
 import { ekWebhooks } from '../db/schema'
-import { requireAdmin } from '../auth/middleware'
+import { requireAdminRole } from '../auth/middleware'
 import { computeWebhookSignature, type WebhookPayload } from '../realtime/webhooks'
 import { CreateWebhookSchema, UpdateWebhookSchema } from '../schemas'
 
 export const webhookRoutes = new Hono<AppEnv>()
 
 // Todos os endpoints de webhook exigem permissão administrativa / service role
-webhookRoutes.use('*', requireAdmin())
+webhookRoutes.use('*', requireAdminRole('developer'))
 
 // 1. Listar webhooks cadastrados
 webhookRoutes.get('/', async (c) => {
@@ -21,7 +21,7 @@ webhookRoutes.get('/', async (c) => {
 })
 
 // 2. Criar novo webhook
-webhookRoutes.post('/', async (c) => {
+webhookRoutes.post('/', requireAdminRole('admin'), async (c) => {
   const body = await c.req.json().catch(() => ({}))
   const parsed = CreateWebhookSchema.safeParse(body)
   if (!parsed.success) {
@@ -72,7 +72,7 @@ webhookRoutes.get('/:id', async (c) => {
 })
 
 // 4. Atualizar webhook
-webhookRoutes.put('/:id', async (c) => {
+webhookRoutes.put('/:id', requireAdminRole('admin'), async (c) => {
   const id = c.req.param('id')
   const body = await c.req.json().catch(() => ({}))
   const parsed = UpdateWebhookSchema.safeParse(body)
@@ -110,7 +110,7 @@ webhookRoutes.put('/:id', async (c) => {
 })
 
 // 5. Excluir webhook
-webhookRoutes.delete('/:id', async (c) => {
+webhookRoutes.delete('/:id', requireAdminRole('admin'), async (c) => {
   const id = c.req.param('id')
   const db = await getDb()
 
@@ -119,7 +119,7 @@ webhookRoutes.delete('/:id', async (c) => {
 })
 
 // 6. Testar disparo do webhook (Ping Test)
-webhookRoutes.post('/:id/test', async (c) => {
+webhookRoutes.post('/:id/test', requireAdminRole('admin'), async (c) => {
   const id = c.req.param('id')
   const db = await getDb()
   const webhook = await db.select().from(ekWebhooks).where(eq(ekWebhooks.id, id)).get()

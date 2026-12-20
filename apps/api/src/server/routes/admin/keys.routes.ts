@@ -3,14 +3,14 @@ import { eq } from 'drizzle-orm'
 import type { AppEnv } from '../../types'
 import { getDb } from '../../db'
 import { ekApiKeys } from '../../db/schema'
-import { requireAdmin } from '../../auth/middleware'
+import { requireAdminRole } from '../../auth/middleware'
 import { createApiKey } from '../../auth/keys'
 import { CreateApiKeySchema } from '../../schemas'
 
 export const keysRoutes = new Hono<AppEnv>()
 
 // Listar chaves existentes (apenas metadados e prefixos, nunca texto puro)
-keysRoutes.get('/keys', requireAdmin(), async (c) => {
+keysRoutes.get('/keys', requireAdminRole('viewer'), async (c) => {
   const db = await getDb()
   const keys = await db.select().from(ekApiKeys).all()
 
@@ -29,7 +29,7 @@ keysRoutes.get('/keys', requireAdmin(), async (c) => {
 })
 
 // Gerar nova chave de API (Retorna a chave completa apenas na criação)
-keysRoutes.post('/keys', requireAdmin(), async (c) => {
+keysRoutes.post('/keys', requireAdminRole('admin'), async (c) => {
   const body = await c.req.json().catch(() => ({}))
   const parsed = CreateApiKeySchema.safeParse(body)
   if (!parsed.success) {
@@ -71,7 +71,7 @@ keysRoutes.post('/keys', requireAdmin(), async (c) => {
 })
 
 // Revogar chave de API
-keysRoutes.delete('/keys/:id', requireAdmin(), async (c) => {
+keysRoutes.delete('/keys/:id', requireAdminRole('admin'), async (c) => {
   const id = c.req.param('id')
   const db = await getDb()
   await db.delete(ekApiKeys).where(eq(ekApiKeys.id, id))

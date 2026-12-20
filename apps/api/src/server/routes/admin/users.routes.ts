@@ -4,7 +4,7 @@ import { nanoid } from 'nanoid'
 import type { AppEnv } from '../../types'
 import { getDb } from '../../db'
 import { users, sessions, accounts, organizations, members } from '../../db/schema'
-import { requireAdmin } from '../../auth/middleware'
+import { requireAdminRole } from '../../auth/middleware'
 
 export const usersRoutes = new Hono<AppEnv>()
 
@@ -12,7 +12,7 @@ export const usersRoutes = new Hono<AppEnv>()
 // 1. GESTÃO DE USUÁRIOS FINAIS DO APP (Tabela `users`)
 // =========================================================================
 
-usersRoutes.post('/users', requireAdmin(), async (c) => {
+usersRoutes.post('/users', requireAdminRole('developer'), async (c) => {
   const body = await c.req.json().catch(() => ({}))
   const { name, email, password, role } = body
 
@@ -51,7 +51,7 @@ usersRoutes.post('/users', requireAdmin(), async (c) => {
   }
 })
 
-usersRoutes.patch('/users/:id/role', requireAdmin(), async (c) => {
+usersRoutes.patch('/users/:id/role', requireAdminRole('developer'), async (c) => {
   const id = c.req.param('id')
   const body = await c.req.json().catch(() => ({}))
   const role = body.role || 'user'
@@ -61,7 +61,7 @@ usersRoutes.patch('/users/:id/role', requireAdmin(), async (c) => {
   return c.json({ success: true, message: `Função do usuário atualizada para ${role}.` })
 })
 
-usersRoutes.delete('/users/:id', requireAdmin(), async (c) => {
+usersRoutes.delete('/users/:id', requireAdminRole('developer'), async (c) => {
   const id = c.req.param('id')
   const db = await getDb()
 
@@ -77,7 +77,7 @@ usersRoutes.delete('/users/:id', requireAdmin(), async (c) => {
 // =========================================================================
 
 // Listar sessões ativas de um usuário
-usersRoutes.get('/users/:id/sessions', requireAdmin(), async (c) => {
+usersRoutes.get('/users/:id/sessions', requireAdminRole('viewer'), async (c) => {
   const userId = c.req.param('id')
   const db = await getDb()
   const userSessions = await db.select().from(sessions).where(eq(sessions.userId, userId)).all()
@@ -97,7 +97,7 @@ usersRoutes.get('/users/:id/sessions', requireAdmin(), async (c) => {
 })
 
 // Revogar sessão de usuário
-usersRoutes.delete('/sessions/:id', requireAdmin(), async (c) => {
+usersRoutes.delete('/sessions/:id', requireAdminRole('developer'), async (c) => {
   const sessionId = c.req.param('id')
   const db = await getDb()
   await db.delete(sessions).where(eq(sessions.id, sessionId))
@@ -106,7 +106,7 @@ usersRoutes.delete('/sessions/:id', requireAdmin(), async (c) => {
 })
 
 // Listar organizações
-usersRoutes.get('/organizations', requireAdmin(), async (c) => {
+usersRoutes.get('/organizations', requireAdminRole('viewer'), async (c) => {
   const db = await getDb()
   const orgs = await db.select().from(organizations).all()
 
@@ -129,7 +129,7 @@ usersRoutes.get('/organizations', requireAdmin(), async (c) => {
 })
 
 // Criar organização diretamente como admin
-usersRoutes.post('/organizations', requireAdmin(), async (c) => {
+usersRoutes.post('/organizations', requireAdminRole('developer'), async (c) => {
   const body = await c.req.json().catch(() => ({}))
   const { name, slug } = body
 
@@ -159,7 +159,7 @@ usersRoutes.post('/organizations', requireAdmin(), async (c) => {
 })
 
 // Listar membros de uma organização
-usersRoutes.get('/organizations/:id/members', requireAdmin(), async (c) => {
+usersRoutes.get('/organizations/:id/members', requireAdminRole('viewer'), async (c) => {
   const orgId = c.req.param('id')
   const db = await getDb()
 
@@ -182,7 +182,7 @@ usersRoutes.get('/organizations/:id/members', requireAdmin(), async (c) => {
 })
 
 // Adicionar membro a uma organização
-usersRoutes.post('/organizations/:id/members', requireAdmin(), async (c) => {
+usersRoutes.post('/organizations/:id/members', requireAdminRole('developer'), async (c) => {
   const orgId = c.req.param('id')
   const body = await c.req.json().catch(() => ({}))
   const { userId, role } = body
@@ -215,7 +215,7 @@ usersRoutes.post('/organizations/:id/members', requireAdmin(), async (c) => {
 })
 
 // Remover membro de uma organização
-usersRoutes.delete('/organizations/:id/members/:userId', requireAdmin(), async (c) => {
+usersRoutes.delete('/organizations/:id/members/:userId', requireAdminRole('developer'), async (c) => {
   const orgId = c.req.param('id')
   const userId = c.req.param('userId')
   const db = await getDb()

@@ -4,7 +4,7 @@ import { nanoid } from 'nanoid'
 import type { AppEnv } from '../../types'
 import { getDb } from '../../db'
 import { ekTablePolicies } from '../../db/schema'
-import { requireAdmin } from '../../auth/middleware'
+import { requireAdminRole } from '../../auth/middleware'
 import { TablePolicyUpdateSchema } from '../../schemas'
 
 export const policiesRoutes = new Hono<AppEnv>()
@@ -12,7 +12,7 @@ export const policiesRoutes = new Hono<AppEnv>()
 const SAFE_NAME = /^[a-zA-Z0-9_]+$/
 
 // Obter Política de Acesso da Tabela
-policiesRoutes.get('/tables/:name/policy', requireAdmin(), async (c) => {
+policiesRoutes.get('/tables/:name/policy', requireAdminRole('viewer'), async (c) => {
   const tableName = c.req.param('name').trim()
   const db = await getDb()
   const policy = await db.select().from(ekTablePolicies).where(eq(ekTablePolicies.tableName, tableName)).get()
@@ -48,7 +48,7 @@ policiesRoutes.get('/tables/:name/policy', requireAdmin(), async (c) => {
 })
 
 // Atualizar Política de Acesso da Tabela
-policiesRoutes.put('/tables/:name/policy', requireAdmin(), async (c) => {
+policiesRoutes.put('/tables/:name/policy', requireAdminRole('admin'), async (c) => {
   const tableName = c.req.param('name').trim()
   if (!SAFE_NAME.test(tableName)) {
     return c.json({ success: false, error: { message: 'Nome de tabela inválido.' } }, 400)

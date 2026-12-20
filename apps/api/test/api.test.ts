@@ -1482,6 +1482,101 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       })
       expect(res3.status).toBe(403)
     })
+
+    it('SQL Runner: guardrail resiste a comentários SQL no statement', async () => {
+      const res = await app.request('/api/v1/admin/sql', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({ query: 'DELETE/**/FROM _ek_admins WHERE id IS NOT NULL' }),
+      })
+      expect(res.status).toBe(403)
+      const json: any = await res.json()
+      expect(json.error.code).toBe('FORBIDDEN_MUTATION')
+
+      // Comentário no meio de uma keyword não vira mutação no SQLite (tokens separados),
+      // então basta garantir que nunca retorna sucesso.
+      const splitKeywordRes = await app.request('/api/v1/admin/sql', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({ query: "UPD/**/ATE _ek_api_keys SET name = name" }),
+      })
+      expect(splitKeywordRes.status).not.toBe(200)
+    })
+
+    it('SQL Runner: bloqueia PRAGMA de escrita e múltiplos statements', async () => {
+      const pragmaRes = await app.request('/api/v1/admin/sql', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({ query: 'PRAGMA writable_schema = ON' }),
+      })
+      expect(pragmaRes.status).toBe(400)
+      const pragmaJson: any = await pragmaRes.json()
+      expect(pragmaJson.error.code).toBe('PRAGMA_NOT_ALLOWED')
+
+      const multiRes = await app.request('/api/v1/admin/sql', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({ query: 'SELECT 1; DROP TABLE articles' }),
+      })
+      expect(multiRes.status).toBe(400)
+      const multiJson: any = await multiRes.json()
+      expect(multiJson.error.code).toBe('MULTIPLE_STATEMENTS')
+    })
+
+    it('SQL Runner: bloqueia mutação em CTE com literal de comentário (quote-aware)', async () => {
+      const res = await app.request('/api/v1/admin/sql', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({ query: "WITH x AS (SELECT '--') DELETE FROM _ek_admins RETURNING *" }),
+      })
+      expect(res.status).toBe(403)
+      const json: any = await res.json()
+      expect(json.error.code).toBe('FORBIDDEN_MUTATION')
+
+      // A tabela de admins continua intacta
+      const stillThere = await app.request('/api/v1/admin/me', { headers: { Cookie: adminCookie } })
+      expect(stillThere.status).toBe(200)
+    })
+
+    it('SQL Runner: bloqueia mutação em tabelas do Better Auth (users, sessions)', async () => {
+      const res = await app.request('/api/v1/admin/sql', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({ query: 'DROP TABLE users' }),
+      })
+      expect(res.status).toBe(403)
+      const json: any = await res.json()
+      expect(json.error.code).toBe('FORBIDDEN_MUTATION')
+    })
+
+    it('SQL Runner: permite SELECT simples para um administrador', async () => {
+      const res = await app.request('/api/v1/admin/sql', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({ query: 'SELECT 1 as ok' }),
+      })
+      expect(res.status).toBe(200)
+      const json: any = await res.json()
+      expect(json.isSelect).toBe(true)
+      expect(json.rows[0].ok).toBe(1)
+    })
+
+    it('DDL: rejeita DEFAULT com conteúdo SQL arbitrário', async () => {
+      const res = await app.request('/api/v1/admin/tables', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({
+          name: 'bad_default_table',
+          columns: [
+            { name: 'id', type: 'TEXT', primaryKey: true },
+            { name: 'payload', type: 'TEXT', defaultValue: "1); DROP TABLE articles; --" },
+          ],
+        }),
+      })
+      expect(res.status).toBe(400)
+      const json: any = await res.json()
+      expect(json.error.message).toContain('DEFAULT inválido')
+    })
   })
 
   describe('Hardening Arquitetural: Anti-Hijacking, Relações Declarativas & Zero-Trust Origin', () => {

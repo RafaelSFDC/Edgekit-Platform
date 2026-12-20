@@ -3,17 +3,17 @@ import { eq } from 'drizzle-orm'
 import type { AppEnv } from '../../types'
 import { getDb } from '../../db'
 import { ekSettings } from '../../db/schema'
-import { requireAdmin } from '../../auth/middleware'
+import { requireAdminRole } from '../../auth/middleware'
 import { getSecurityConfig, invalidateSecurityConfigCache } from '../../auth/security'
 
 export const settingsRoutes = new Hono<AppEnv>()
 
-settingsRoutes.get('/settings/security', requireAdmin(), async (c) => {
+settingsRoutes.get('/settings/security', requireAdminRole('viewer'), async (c) => {
   const config = await getSecurityConfig()
   return c.json({ success: true, data: config })
 })
 
-settingsRoutes.put('/settings/security', requireAdmin(), async (c) => {
+settingsRoutes.put('/settings/security', requireAdminRole('admin'), async (c) => {
   const body = await c.req.json().catch(() => ({}))
   const db = await getDb()
   const now = new Date()
