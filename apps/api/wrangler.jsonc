@@ -12,6 +12,9 @@
   "triggers": {
     "crons": ["0 3 * * *"]
   },
+  // Transformação de imagem sob demanda (GET /api/v1/storage/:bucket/file/*?w=&h=&format=).
+  // Requer o produto Cloudflare Images habilitado; sem o binding a rota responde 501.
+  // "images": { "binding": "IMAGES" },
   // Observabilidade no dashboard da Cloudflare (Workers Logs). Mantém 100% dos logs.
   "observability": {
     "enabled": true,

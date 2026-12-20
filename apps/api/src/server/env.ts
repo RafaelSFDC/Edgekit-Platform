@@ -22,6 +22,8 @@ export interface AppBindings {
   CLOUDFLARE_PLAN?: 'free' | 'paid' | string
   ENABLE_FUNCTIONS?: 'true' | 'false' | string
   ENABLE_DYNAMIC_WORKERS?: 'true' | 'false' | string
+  /** Workers Images API (transformação de imagem no storage). Opcional. */
+  IMAGES?: ImagesBinding
   AUTO_MIGRATE?: 'true' | 'false' | string
   DATABASE_URL?: string
   LOCAL_STORAGE_PATH?: string

@@ -5,7 +5,7 @@ import { prettyJSON } from 'hono/pretty-json'
 import { secureHeaders } from 'hono/secure-headers'
 import type { AppEnv } from './types'
 import { checkIpAccess, resolveCorsOrigin } from './auth/security'
-import { publicErrorMessage } from './errors'
+import { ApiError, publicErrorMessage } from './errors'
 import { authContextMiddleware } from './auth/middleware'
 import { d1SessionMiddleware } from './middleware/d1-session'
 import { cachePrivacyMiddleware } from './middleware/cache-privacy'
@@ -202,12 +202,27 @@ app.get('/openapi.json', (c) => {
       },
       '/api/v1/storage/{bucket}/file/{path}': {
         get: {
-          summary: 'Download ou streaming HTTP 206 de arquivo',
+          summary: 'Download, streaming HTTP 206 ou transformação de imagem',
           parameters: [
             { name: 'bucket', in: 'path', required: true, schema: { type: 'string' } },
             { name: 'path', in: 'path', required: true, schema: { type: 'string' } },
+            { name: 'w', in: 'query', required: false, description: 'Alias: width', schema: { type: 'integer', minimum: 1, maximum: 4096 } },
+            { name: 'h', in: 'query', required: false, description: 'Alias: height', schema: { type: 'integer', minimum: 1, maximum: 4096 } },
+            { name: 'fit', in: 'query', required: false, schema: { type: 'string', enum: ['scale-down', 'contain', 'cover', 'crop', 'pad', 'squeeze'] } },
+            { name: 'gravity', in: 'query', required: false, schema: { type: 'string', enum: ['auto', 'center', 'top', 'bottom', 'left', 'right', 'face', 'entropy'] } },
+            { name: 'rotate', in: 'query', required: false, schema: { type: 'integer', enum: [0, 90, 180, 270] } },
+            { name: 'blur', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 250 } },
+            { name: 'sharpen', in: 'query', required: false, schema: { type: 'integer', minimum: 0, maximum: 10 } },
+            { name: 'format', in: 'query', required: false, description: 'jpeg/jpg, png, webp, avif, gif ou o MIME completo', schema: { type: 'string', enum: ['jpeg', 'jpg', 'png', 'webp', 'avif', 'gif'] } },
+            { name: 'q', in: 'query', required: false, description: 'Alias: quality (só lossy)', schema: { type: 'integer', minimum: 1, maximum: 100 } },
           ],
-          responses: { '200': { description: 'Arquivo completo' }, '206': { description: 'Partial content (streaming)' } },
+          responses: {
+            '200': { description: 'Arquivo completo ou imagem transformada' },
+            '206': { description: 'Partial content (streaming)' },
+            '400': { description: 'Parâmetros de transformação inválidos' },
+            '415': { description: 'Transformação solicitada para arquivo não-imagem' },
+            '501': { description: 'Binding IMAGES não disponível no deployment' },
+          },
         },
       },
       '/api/v1/realtime/ws': {
@@ -302,6 +317,14 @@ app.notFound((c) => {
 })
 
 app.onError(async (err, c) => {
+  // Erros de domínio já carregam status/código públicos (ex.: ApiError de validação)
+  if (err instanceof ApiError) {
+    return c.json(
+      { success: false, error: { code: err.code ?? 'BAD_REQUEST', message: err.message } },
+      err.status as any,
+    )
+  }
+
   const safeMessage = await publicErrorMessage(err, 'Erro inesperado no servidor.', 'Erro não tratado')
   return c.json(
     {

@@ -1158,6 +1158,84 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       await db.delete(ekStorageObjects).where(eq(ekStorageObjects.key, json.data.key))
     })
 
+    it('GET file com parâmetros de transformação valida entrada e exige imagem', async () => {
+      const invalid = await app.request(
+        `/api/v1/storage/${createdBucketName}/file/${uploadedFileKey}?w=abc`,
+        { headers: { Cookie: adminCookie } },
+      )
+      expect(invalid.status).toBe(400)
+      expect((await invalid.json() as any).error.code).toBe('INVALID_IMAGE_TRANSFORM')
+
+      // O arquivo enviado é text/plain: transformação só vale para imagens
+      const notImage = await app.request(
+        `/api/v1/storage/${createdBucketName}/file/${uploadedFileKey}?w=100`,
+        { headers: { Cookie: adminCookie } },
+      )
+      expect(notImage.status).toBe(415)
+      expect((await notImage.json() as any).error.code).toBe('UNSUPPORTED_MEDIA_TYPE')
+    })
+
+    it('GET file transforma imagens com o binding IMAGES, ignora Range e responde 501 sem ele', async () => {
+      const boundary = '----PngBoundary'
+      const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01, 0x02, 0x03])
+      const enc = new TextEncoder()
+      const head = enc.encode(
+        `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="tiny.png"\r\nContent-Type: image/png\r\n\r\n`,
+      )
+      const tail = enc.encode(`\r\n--${boundary}--`)
+      const body = new Uint8Array(head.length + png.length + tail.length)
+      body.set(head)
+      body.set(png, head.length)
+      body.set(tail, head.length + png.length)
+
+      const upload = await app.request(`/api/v1/storage/${createdBucketName}/upload`, {
+        method: 'POST',
+        headers: { 'Content-Type': `multipart/form-data; boundary=${boundary}`, Cookie: adminCookie },
+        body,
+      })
+      expect(upload.status).toBe(201)
+      const uploadedKey: string = (await upload.json() as any).data.key
+
+      try {
+        // Sem binding IMAGES no deployment local → 501 explícito
+        const unavailable = await app.request(
+          `/api/v1/storage/${createdBucketName}/file/${uploadedKey}?w=32`,
+          { headers: { Cookie: adminCookie } },
+        )
+        expect(unavailable.status).toBe(501)
+        expect((await unavailable.json() as any).error.code).toBe('IMAGE_TRANSFORM_UNAVAILABLE')
+
+        // Com binding (injetado no env do request), transforma e ignora Range
+        let transformOptions: any
+        const transformer: any = {
+          transform(options: any) {
+            transformOptions = options
+            return transformer
+          },
+          async output() {
+            return { image: () => new Blob(['out']).stream(), contentType: () => 'image/webp' }
+          },
+        }
+        const res = await app.request(
+          `/api/v1/storage/${createdBucketName}/file/${uploadedKey}?w=32&h=16&fit=cover`,
+          { headers: { Cookie: adminCookie, Range: 'bytes=0-3' } },
+          { IMAGES: { input: () => transformer } } as any,
+        )
+        expect(res.status).toBe(200)
+        expect(res.headers.get('content-type')).toBe('image/webp')
+        expect(res.headers.get('content-disposition')?.startsWith('inline')).toBe(true)
+        expect(res.headers.get('vary')).toContain('Cookie')
+        expect(res.headers.get('content-range')).toBeNull()
+        expect(transformOptions).toMatchObject({ width: 32, height: 16, fit: 'cover' })
+        expect(await res.text()).toBe('out')
+      } finally {
+        await app.request(`/api/v1/storage/${createdBucketName}/file/${uploadedKey}`, {
+          method: 'DELETE',
+          headers: { Cookie: adminCookie },
+        })
+      }
+    })
+
     it('Upload acima do limite do bucket é recusado com 413 antes de bufferizar', async () => {
       const createBucket = await app.request('/api/v1/storage/buckets', {
         method: 'POST',
@@ -3170,8 +3248,9 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       const res = await app.request('/api/v1/db/articles;DROP TABLE articles;--', {
         headers: { apikey: anonKey },
       })
-      expect(res.status).toBe(500)
+      expect(res.status).toBe(400)
       const json: any = await res.json()
+      expect(json.error.code).toBe('INVALID_IDENTIFIER')
       expect(json.error.message).toContain('Identificador inválido')
     })
 

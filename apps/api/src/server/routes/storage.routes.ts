@@ -26,6 +26,12 @@ import {
   type BucketConfig,
 } from '../storage/access'
 import { resolveUploadMimeType } from '../storage/mime'
+import {
+  hasImageTransformParams,
+  parseImageTransform,
+  transformImage,
+} from '../storage/image-transform'
+import { getBindings } from '../env'
 import { getRequestCaller } from '../auth/caller'
 import { requireAuth, requireAdmin } from '../auth/middleware'
 import { publicErrorMessage } from '../errors'
@@ -452,8 +458,44 @@ storageRoutes.get('/:bucket/file/*', async (c) => {
     )
   }
 
+  // Transformação de imagem: parâmetros e tipo validados antes de ler o
+  // arquivo; não combina com Range (a saída é recomprimida inteira).
+  const transformOptions = hasImageTransformParams(url.searchParams)
+    ? parseImageTransform(url.searchParams)
+    : null
+
+  if (transformOptions && !(objectMeta.mimeType || '').startsWith('image/')) {
+    return c.json(
+      {
+        success: false,
+        error: {
+          code: 'UNSUPPORTED_MEDIA_TYPE',
+          message: 'Transformações de imagem só se aplicam a arquivos de imagem.',
+        },
+      },
+      415,
+    )
+  }
+
+  // Checa o binding antes de ler o objeto: sem IMAGES não há o que transformar.
+  const images = ((c.env as any)?.IMAGES ?? (await getBindings()).IMAGES) as
+    | ImagesBinding
+    | undefined
+  if (transformOptions && !images) {
+    return c.json(
+      {
+        success: false,
+        error: {
+          code: 'IMAGE_TRANSFORM_UNAVAILABLE',
+          message: 'Transformação de imagem não está disponível neste ambiente (binding IMAGES ausente).',
+        },
+      },
+      501,
+    )
+  }
+
   // Suporte a HTTP Range requests (Streaming de vídeo e áudio)
-  const rangeHeader = c.req.header('range')
+  const rangeHeader = transformOptions ? undefined : c.req.header('range')
   let rangeParam: { offset?: number; length?: number } | undefined
 
   if (rangeHeader && rangeHeader.startsWith('bytes=')) {
@@ -478,6 +520,44 @@ storageRoutes.get('/:bucket/file/*', async (c) => {
       },
       404,
     )
+  }
+
+  if (transformOptions) {
+    // Stream direto para o binding (sem bufferizar a imagem inteira no Worker)
+    const input =
+      result.stream instanceof ReadableStream
+        ? (result.stream as ReadableStream<Uint8Array>)
+        : result.stream instanceof ArrayBuffer
+          ? result.stream
+          : new Uint8Array(
+              result.stream.buffer,
+              result.stream.byteOffset,
+              result.stream.byteLength,
+            )
+
+    const transformed = await transformImage(
+      images,
+      input,
+      transformOptions,
+      objectMeta.mimeType || result.mimeType,
+    )
+
+    return new Response(transformed.body as any, {
+      status: 200,
+      headers: {
+        'Content-Type': transformed.contentType,
+        'X-Content-Type-Options': 'nosniff',
+        // A saída é sempre raster (JPEG/PNG/WebP/AVIF/GIF): inline é seguro e é o
+        // caso de uso (embutir em <img src>). Nunca SVG/HTML.
+        'Content-Disposition': buildContentDisposition(
+          objectMeta.name || key.split('/').pop() || 'download',
+          'inline',
+        ),
+        'Cache-Control':
+          config.readRule === 'public' ? 'public, max-age=86400' : 'private, max-age=300',
+        Vary: 'Cookie, Authorization, Accept',
+      },
+    })
   }
 
   const headers: Record<string, string> = {

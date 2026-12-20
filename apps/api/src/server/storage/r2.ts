@@ -218,11 +218,14 @@ export function r2ObjectKey(bucket: string, key: string): string {
 }
 
 /** Content-Disposition de download com nome seguro (RFC 6266/5987). */
-export function buildContentDisposition(fileName: string): string {
+export function buildContentDisposition(
+  fileName: string,
+  disposition: 'attachment' | 'inline' = 'attachment',
+): string {
   const safeName = (fileName || 'download').slice(0, 200)
   const fallback = safeName.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_') || 'download'
   const encoded = encodeURIComponent(safeName) || 'download'
-  return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`
+  return `${disposition}; filename="${fallback}"; filename*=UTF-8''${encoded}`
 }
 
 export async function uploadFile(options: {

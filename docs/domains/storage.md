@@ -98,3 +98,29 @@ Isso garante que um vídeo de 500MB não precise ser carregado integralmente na 
 | `POST` | `/api/v1/storage/:bucket/signed-url` | Gera URL assinada com HMAC-SHA256 | Usuário Autenticado |
 | `GET` | `/api/v1/storage/:bucket/file/*` | Download ou streaming com Range header | Público ou Assinado |
 | `DELETE`| `/api/v1/storage/:bucket/file/*` | Remove arquivo do R2 e tabela de metadados | Conforme política |
+
+---
+
+## 6. Transformação de Imagem sob Demanda
+
+O download (`GET /api/v1/storage/:bucket/file/*`) aceita parâmetros de transformação na query string, validados antes da leitura do arquivo:
+
+| Parâmetro | Valores | Padrão |
+| :--- | :--- | :--- |
+| `w` / `width` | inteiro 1-4096 | tamanho original |
+| `h` / `height` | inteiro 1-4096 | tamanho original |
+| `fit` | `scale-down`, `contain`, `cover`, `crop`, `pad`, `squeeze` | comportamento do binding |
+| `gravity` | `auto`, `center`, `top`, `bottom`, `left`, `right`, `face`, `entropy` | comportamento do binding |
+| `rotate` | `0`, `90`, `180`, `270` | - |
+| `blur` | inteiro 1-250 | - |
+| `sharpen` | inteiro 0-10 | - |
+| `q` / `quality` | inteiro 1-100 | padrão do binding |
+| `format` | `jpeg`/`jpg`, `png`, `webp`, `avif`, `gif` (ou o MIME completo, ex. `image/webp`) | formato de origem (se raster suportado) ou `webp` |
+
+Semântica:
+* Só se aplica a objetos cujo `mimeType` registrado é de imagem (verificado antes de ler o arquivo); outros tipos retornam **415** `UNSUPPORTED_MEDIA_TYPE`.
+* Parâmetros inválidos retornam **400** `INVALID_IMAGE_TRANSFORM`.
+* A transformação usa o binding **`IMAGES`** (Workers Images API). Sem o binding configurado, a rota responde **501** `IMAGE_TRANSFORM_UNAVAILABLE` em vez de devolver silenciosamente o original. Para habilitar, adicione `"images": { "binding": "IMAGES" }` no `wrangler.jsonc` (requer o produto Cloudflare Images no deployment).
+* Não combina com `Range`: a saída é recomprimida inteira e a resposta é 200.
+* As permissões são as mesmas do download (política do bucket ou URL assinada válida).
+* A resposta saída é sempre raster (JPEG/PNG/WebP/AVIF/GIF) e vai com `Content-Disposition: inline`, `X-Content-Type-Options: nosniff`, `Vary: Cookie, Authorization, Accept` e `Cache-Control` de acordo com a visibilidade do bucket - exceto requisições autenticadas, em que o `cachePrivacyMiddleware` acrescenta `apikey` ao `Vary` e força `private, no-store`. `quality` só é repassado nos formatos lossy (JPEG/WebP/AVIF).
