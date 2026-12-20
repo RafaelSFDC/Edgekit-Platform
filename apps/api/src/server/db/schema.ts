@@ -113,6 +113,27 @@ export const ekWebhooks = sqliteTable('_ek_webhooks', {
   updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull(),
 })
 
+export const ekWebhookDeliveries = sqliteTable(
+  '_ek_webhook_deliveries',
+  {
+    id: text('id').primaryKey(),
+    webhookId: text('webhook_id').notNull(),
+    event: text('event').notNull(),
+    deliveryId: text('delivery_id'),
+    url: text('url').notNull(),
+    statusCode: integer('status_code'),
+    success: integer('success', { mode: 'boolean' }).notNull().default(false),
+    attempts: integer('attempts').notNull().default(1),
+    durationMs: integer('duration_ms'),
+    error: text('error'),
+    createdAt: integer('created_at', { mode: 'timestamp' }).notNull(),
+  },
+  (table) => [
+    index('idx_ek_webhook_deliveries_webhook_id').on(table.webhookId),
+    index('idx_ek_webhook_deliveries_created_at').on(table.createdAt),
+  ],
+)
+
 export const ekAuditLogs = sqliteTable(
   '_ek_audit_logs',
   {

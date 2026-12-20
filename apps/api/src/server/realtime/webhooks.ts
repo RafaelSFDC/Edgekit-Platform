@@ -1,8 +1,9 @@
 import { eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { getDb } from '../db'
-import { ekWebhooks } from '../db/schema'
+import { ekWebhookDeliveries, ekWebhooks } from '../db/schema'
 import { timingSafeEqualString } from '../auth/timing'
+import { EgressBlockedError, safeFetch } from '../security/egress'
 
 export interface WebhookPayload<T = any> {
   id: string
@@ -45,7 +46,9 @@ export async function verifyWebhookSignature(
 }
 
 /**
- * Despacha eventos para os webhooks ativos correspondentes
+ * Despacha eventos para os webhooks ativos correspondentes.
+ * Entrega com egress seguro (SSRF-safe), retries (5xx/429/erro de rede) quando
+ * há executionCtx e registra cada entrega em _ek_webhook_deliveries.
  */
 export async function dispatchWebhooks(
   event: string,
@@ -72,9 +75,17 @@ export async function dispatchWebhooks(
     }
     const payloadString = JSON.stringify(payloadObject)
 
+    // Retries só em background (waitUntil); síncrono mantém uma única tentativa.
+    const retryDelaysMs = options?.executionCtx?.waitUntil ? [250, 750] : []
+
     const deliveryPromises = activeWebhooks.map(async (wh) => {
+      const startedAt = Date.now()
+      let attempts = 0
+      let statusCode: number | undefined
+      let lastError: string | undefined
+      let matched = false
+
       try {
-        let matched = false
         const parsedEvents: string[] = JSON.parse(wh.events || '["*"]')
         const table = options?.table
 
@@ -85,44 +96,83 @@ export async function dispatchWebhooks(
         ) {
           matched = true
         }
+      } catch {
+        matched = false
+      }
 
-        if (!matched) {
-          return { webhookId: wh.id, success: false, error: 'Event not matched' }
+      if (!matched) {
+        return { webhookId: wh.id, success: false, error: 'Event not matched' }
+      }
+
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'User-Agent': 'Edgekit-Platform-Webhooks/1.0',
+        'X-Edgekit-Event': event,
+        'X-Edgekit-Delivery-Id': eventId,
+        'X-Edgekit-Timestamp': String(timestamp),
+      }
+
+      if (wh.secret) {
+        const signature = await computeWebhookSignature(wh.secret, payloadString)
+        headers['X-Edgekit-Signature'] = `sha256=${signature}`
+      }
+
+      for (let attempt = 0; attempt <= retryDelaysMs.length; attempt++) {
+        attempts++
+        try {
+          const res = await safeFetch(wh.url, {
+            method: 'POST',
+            headers,
+            body: payloadString,
+            timeoutMs: 6000,
+            maxResponseBytes: 0,
+          })
+
+          statusCode = res.status
+          if (res.ok) {
+            lastError = undefined
+            break
+          }
+
+          lastError = `HTTP ${res.status}: ${res.statusText}`
+          // 4xx (exceto 429) não são retentáveis
+          if (res.status < 500 && res.status !== 429) break
+        } catch (err: any) {
+          statusCode = undefined
+          lastError =
+            err instanceof EgressBlockedError
+              ? `Bloqueado: ${err.message}`
+              : err.message || 'Falha de conexão com destino'
+
+          if (err instanceof EgressBlockedError) break
         }
 
-        const headers: Record<string, string> = {
-          'Content-Type': 'application/json',
-          'User-Agent': 'Edgekit-Platform-Webhooks/1.0',
-          'X-Edgekit-Event': event,
-          'X-Edgekit-Delivery-Id': eventId,
-          'X-Edgekit-Timestamp': String(timestamp),
-        }
-
-        if (wh.secret) {
-          const signature = await computeWebhookSignature(wh.secret, payloadString)
-          headers['X-Edgekit-Signature'] = `sha256=${signature}`
-        }
-
-        const res = await fetch(wh.url, {
-          method: 'POST',
-          headers,
-          body: payloadString,
-          signal: AbortSignal.timeout(6000),
-        })
-
-        return {
-          webhookId: wh.id,
-          success: res.ok,
-          statusCode: res.status,
-          error: res.ok ? undefined : `HTTP ${res.status}: ${res.statusText}`,
-        }
-      } catch (err: any) {
-        return {
-          webhookId: wh.id,
-          success: false,
-          error: err.message || 'Falha de conexão com destino',
+        if (attempt < retryDelaysMs.length) {
+          await new Promise((resolve) => setTimeout(resolve, retryDelaysMs[attempt]))
         }
       }
+
+      const durationMs = Date.now() - startedAt
+
+      try {
+        await db.insert(ekWebhookDeliveries).values({
+          id: nanoid(),
+          webhookId: wh.id,
+          event,
+          deliveryId: eventId,
+          url: wh.url,
+          statusCode: statusCode ?? null,
+          success: !lastError && statusCode !== undefined && statusCode < 400,
+          attempts,
+          durationMs,
+          error: lastError ?? null,
+          createdAt: new Date(),
+        })
+      } catch (logError) {
+        console.warn('[Webhook] Falha ao registrar entrega:', logError)
+      }
+
+      return { webhookId: wh.id, success: !lastError, statusCode, error: lastError }
     })
 
     if (options?.executionCtx?.waitUntil) {

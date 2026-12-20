@@ -1195,6 +1195,11 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       const json: any = await res.json()
       expect(json.success).toBe(true)
       expect(json.data.some((w: any) => w.id === createdWebhookId)).toBe(true)
+
+      // Segredo nunca é exposto em listagens
+      const listed = json.data.find((w: any) => w.id === createdWebhookId)
+      expect(listed.secret).toBeUndefined()
+      expect(listed.secretConfigured).toBe(true)
     })
 
     it('PUT /api/v1/webhooks/:id atualiza configurações do webhook', async () => {
@@ -1215,6 +1220,8 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       expect(json.success).toBe(true)
       expect(json.data.name).toBe('Notificações Atualizadas')
       expect(json.data.enabled).toBe(false)
+      expect(json.data.secret).toBeUndefined()
+      expect(json.data.secretConfigured).toBe(true)
     })
 
     it('HMAC-SHA256: computeWebhookSignature e verifyWebhookSignature calculam e validam assinaturas corretamente', async () => {
@@ -2589,6 +2596,28 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       expect(typeof testJson.data.latencyMs).toBe('number')
       expect(typeof testJson.data.statusCode).toBe('number')
       expect(testJson.data.signatureSent).toContain('sha256=')
+    })
+
+    it('Webhook SSRF Guard: destino loopback/privado é bloqueado no ping test', async () => {
+      const createRes = await app.request('/api/v1/webhooks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({
+          name: 'SSRF Target',
+          url: 'http://127.0.0.1:9999/internal',
+          events: ['*'],
+        }),
+      })
+      expect(createRes.status).toBe(201)
+      const createJson: any = await createRes.json()
+
+      const testRes = await app.request(`/api/v1/webhooks/${createJson.data.id}/test`, {
+        method: 'POST',
+        headers: { Cookie: adminCookie },
+      })
+      expect(testRes.status).toBe(400)
+      const testJson: any = await testRes.json()
+      expect(testJson.error.code).toBe('WEBHOOK_URL_BLOCKED')
     })
   })
 

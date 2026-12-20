@@ -6,9 +6,16 @@ import { getDb } from '../db'
 import { ekWebhooks } from '../db/schema'
 import { requireAdminRole } from '../auth/middleware'
 import { computeWebhookSignature, type WebhookPayload } from '../realtime/webhooks'
+import { EgressBlockedError, safeFetch } from '../security/egress'
 import { CreateWebhookSchema, UpdateWebhookSchema } from '../schemas'
 
 export const webhookRoutes = new Hono<AppEnv>()
+
+/** Nunca devolve o segredo do webhook nas leituras (só o flag de configuração). */
+function redactWebhookSecret<T extends { secret?: string | null }>(webhook: T) {
+  const { secret, ...rest } = webhook
+  return { ...rest, secretConfigured: Boolean(secret) }
+}
 
 // Todos os endpoints de webhook exigem permissão administrativa / service role
 webhookRoutes.use('*', requireAdminRole('developer'))
@@ -17,7 +24,7 @@ webhookRoutes.use('*', requireAdminRole('developer'))
 webhookRoutes.get('/', async (c) => {
   const db = await getDb()
   const webhooks = await db.select().from(ekWebhooks).all()
-  return c.json({ success: true, data: webhooks })
+  return c.json({ success: true, data: webhooks.map(redactWebhookSecret) })
 })
 
 // 2. Criar novo webhook
@@ -55,6 +62,7 @@ webhookRoutes.post('/', requireAdminRole('admin'), async (c) => {
   }
 
   await db.insert(ekWebhooks).values(newWebhook)
+  // O segredo é exibido apenas uma vez, na criação (como as API keys).
   return c.json({ success: true, data: newWebhook }, 201)
 })
 
@@ -68,7 +76,7 @@ webhookRoutes.get('/:id', async (c) => {
     return c.json({ success: false, error: { message: 'Webhook não encontrado.' } }, 404)
   }
 
-  return c.json({ success: true, data: webhook })
+  return c.json({ success: true, data: redactWebhookSecret(webhook) })
 })
 
 // 4. Atualizar webhook
@@ -106,7 +114,7 @@ webhookRoutes.put('/:id', requireAdminRole('admin'), async (c) => {
   }
 
   await db.update(ekWebhooks).set(updated).where(eq(ekWebhooks.id, id))
-  return c.json({ success: true, data: { ...existing, ...updated } })
+  return c.json({ success: true, data: redactWebhookSecret({ ...existing, ...updated }) })
 })
 
 // 5. Excluir webhook
@@ -157,15 +165,15 @@ webhookRoutes.post('/:id/test', requireAdminRole('admin'), async (c) => {
 
   const startTime = Date.now()
   try {
-    const res = await fetch(webhook.url, {
+    const res = await safeFetch(webhook.url, {
       method: 'POST',
       headers,
       body: payloadString,
-      signal: AbortSignal.timeout(8000),
+      timeoutMs: 8000,
+      maxResponseBytes: 4096,
     })
 
     const latencyMs = Date.now() - startTime
-    const responseBody = await res.text().catch(() => '')
 
     return c.json({
       success: res.ok,
@@ -174,12 +182,25 @@ webhookRoutes.post('/:id/test', requireAdminRole('admin'), async (c) => {
         statusCode: res.status,
         statusText: res.statusText,
         latencyMs,
-        responseSnippet: responseBody.slice(0, 300),
+        responseSnippet: res.bodyText.slice(0, 300),
         signatureSent: headers['X-Edgekit-Signature'] || null,
       },
     })
   } catch (err: any) {
     const latencyMs = Date.now() - startTime
+    if (err instanceof EgressBlockedError) {
+      return c.json(
+        {
+          success: false,
+          error: {
+            code: 'WEBHOOK_URL_BLOCKED',
+            message: err.message,
+            latencyMs,
+          },
+        },
+        400,
+      )
+    }
     return c.json(
       {
         success: false,

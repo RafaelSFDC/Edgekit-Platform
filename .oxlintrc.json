@@ -73,7 +73,8 @@
         "apps/api/src/server/routes/webhook.routes.ts",
         "apps/api/src/server/routes/functions.routes.ts",
         "apps/api/src/server/routes/realtime.routes.ts",
-        "apps/api/src/server/realtime/**"
+        "apps/api/src/server/realtime/**",
+        "apps/api/src/server/security/egress.ts"
       ],
       "rules": {
         "no-restricted-globals": [
