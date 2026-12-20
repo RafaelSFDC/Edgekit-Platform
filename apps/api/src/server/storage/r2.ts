@@ -3,6 +3,7 @@ import { nanoid } from 'nanoid'
 import { getDb } from '../db'
 import { ekStorageObjects, ekStorageBuckets } from '../db/schema'
 import { getBindings } from '../env'
+import { getAuthSecret } from '../auth/secrets'
 
 export interface StorageObjectMetadata {
   id: string
@@ -46,7 +47,7 @@ export async function createSignedStorageUrl(options: SignedUrlOptions): Promise
   expiresAt: Date
 }> {
   const bindings = await getBindings()
-  const secret = bindings.BETTER_AUTH_SECRET || 'dev-edgekit-storage-secret'
+  const secret = await getAuthSecret()
   const baseUrl = bindings.APP_URL || 'http://localhost:3000'
   const action = options.action || 'read'
   const expiresInSeconds = options.expiresInSeconds || 3600 // 1 hora padrão
@@ -80,8 +81,7 @@ export async function verifySignedStorageUrl(
     return false // Expirada
   }
 
-  const bindings = await getBindings()
-  const secret = bindings.BETTER_AUTH_SECRET || 'dev-edgekit-storage-secret'
+  const secret = await getAuthSecret()
   const message = `${bucket}:${key}:${action}:${expiresMs}`
   const expectedSig = await signHmacSha256(secret, message)
 

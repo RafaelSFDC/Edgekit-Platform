@@ -5,6 +5,7 @@ import { passkey } from '@better-auth/passkey'
 import { getDatabaseRuntime, schema } from '../db'
 import { getBindings } from '../env'
 import { ensureDefaultKeys } from './keys'
+import { getAuthSecret } from './secrets'
 
 let cachedAuth: any = undefined
 
@@ -16,7 +17,7 @@ export async function getAuth() {
   const runtime = await getDatabaseRuntime()
   const bindings = await getBindings()
   const baseUrl = bindings.APP_URL || 'http://localhost:3000'
-  const secret = bindings.BETTER_AUTH_SECRET || 'dev-edgekit-platform-secret-change-in-production'
+  const secret = await getAuthSecret()
 
   // Garante as chaves de API essenciais no banco de forma segura
   await ensureDefaultKeys(runtime.db)
