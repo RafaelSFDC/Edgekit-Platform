@@ -32,6 +32,7 @@ export interface PolicyEvaluationResult {
   bypass?: boolean
   whereCondition?: SQL
   injectValues?: Record<string, any>
+  ownerColumn?: string
   error?: string
 }
 
@@ -177,6 +178,9 @@ export function evaluateTablePolicy(
   }
 
   // 3. Regra para Qualquer Usuário Autenticado
+  // Leitura libera todas as linhas; mutações ficam limitadas às linhas do próprio chamador.
+  // Sem isso, `authenticated` em UPDATE/DELETE permitiria que qualquer usuário logado
+  // alterasse ou apagasse registros de terceiros apenas conhecendo o id.
   if (rule === 'authenticated') {
     if (!context.user) {
       return {
@@ -184,9 +188,18 @@ export function evaluateTablePolicy(
         error: `Acesso restrito: autenticação necessária para ${action} na tabela "${tableName}".`,
       }
     }
+    if (action === 'update' || action === 'delete') {
+      return {
+        allowed: true,
+        whereCondition: sql`${safeOwnerCol} = ${context.user.id}`,
+        injectValues: { [ownerColumn]: context.user.id },
+        ownerColumn,
+      }
+    }
     return {
       allowed: true,
       injectValues: { [ownerColumn]: context.user.id },
+      ownerColumn,
     }
   }
 
@@ -204,6 +217,7 @@ export function evaluateTablePolicy(
       allowed: true,
       whereCondition: sql`${safeOwnerCol} = ${userId}`,
       injectValues: { [ownerColumn]: userId },
+      ownerColumn,
     }
   }
 
@@ -236,6 +250,7 @@ export function evaluateTablePolicy(
       allowed: true,
       whereCondition: sql`${safeOrgCol} = ${activeOrgId}`,
       injectValues: { [orgColumn]: activeOrgId },
+      ownerColumn: orgColumn,
     }
   }
 

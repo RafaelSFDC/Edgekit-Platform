@@ -51,7 +51,7 @@ Qualquer tabela recém-criada nasce **fechada por padrão**. Nenhuma requisiçã
 ### 3.2. Regras Disponíveis por Operação (`SELECT`, `INSERT`, `UPDATE`, `DELETE`)
 * **`disabled` (Padrão):** Operação completamente bloqueada. Apenas administradores ou requisições autenticadas com `service_role_key` têm bypass.
 * **`public`:** Acesso liberado para qualquer cliente (incluindo chave anônima).
-* **`authenticated`:** Exige que a requisição possua um usuário logado (`auth.id IS NOT NULL`).
+* **`authenticated`:** Exige que a requisição possua um usuário logado (`auth.id IS NOT NULL`). Em `SELECT` não há restrição de linha e em `INSERT` o `auth.id` é injetado na coluna de dono; em `UPDATE` e `DELETE` o motor restringe às linhas do próprio usuário (`WHERE "<owner_column>" = auth.id`), evitando alteração de registros de terceiros.
 * **`owner`:** Permite a operação somente se a coluna definida em `ownerColumn` for idêntica ao ID do usuário autenticado:
   ```sql
   WHERE "user_id" = 'usr_123'

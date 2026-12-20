@@ -365,7 +365,7 @@ export const TablePolicyTab: React.FC<TablePolicyTabProps> = ({
               className="w-full h-8 text-xs rounded-md bg-muted/50 border border-border/70 px-2 text-foreground focus:ring-1 focus:ring-primary focus:outline-hidden"
             >
               <option value="public">Público (Qualquer visitante)</option>
-              <option value="authenticated">Autenticado (Qualquer usuário logado)</option>
+              <option value="authenticated">Autenticado (Apenas os próprios registros)</option>
               <option value="owner">Dono (Apenas o autor do registro)</option>
               <option value="org_member">Membro da Organização (Better Auth Org)</option>
               <option value="service_only">Administrador (Service Role / Admin)</option>
@@ -387,7 +387,7 @@ export const TablePolicyTab: React.FC<TablePolicyTabProps> = ({
               className="w-full h-8 text-xs rounded-md bg-muted/50 border border-border/70 px-2 text-foreground focus:ring-1 focus:ring-primary focus:outline-hidden"
             >
               <option value="public">Público (Qualquer visitante)</option>
-              <option value="authenticated">Autenticado (Qualquer usuário logado)</option>
+              <option value="authenticated">Autenticado (Apenas os próprios registros)</option>
               <option value="owner">Dono (Apenas o autor do registro)</option>
               <option value="org_member">Membro da Organização (Better Auth Org)</option>
               <option value="service_only">Administrador (Service Role / Admin)</option>

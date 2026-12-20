@@ -90,7 +90,7 @@ As regras podem ser definidas individualmente para `SELECT`, `INSERT`, `UPDATE` 
 |---|---|---|
 | `disabled` / `service_only` | Apenas `service_role_key` | Não permite chamadas públicas |
 | `public` | Qualquer requisição válida com `anon_key` | Sem restrição adicional de linha |
-| `authenticated` | Usuário logado (`auth.uid != null`) | Sem restrição adicional de linha |
+| `authenticated` | Usuário logado (`auth.uid != null`) | `SELECT`/`INSERT` sem restrição de linha (`INSERT` injeta a coluna de dono); `UPDATE`/`DELETE`: `WHERE \`<owner_col>\` = :authUid` |
 | `owner` | Restringe ao próprio dono do registro | `WHERE \`<owner_col>\` = :authUid` |
 | `org_member` | Restringe aos membros da organização ativa do Better Auth | `WHERE \`<org_col>\` = :activeOrgId` |
 | `custom_sql` | Expressão segura parametrizada | Validação e injeção de parâmetros (`@auth.id`, `@auth.role`) |

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, afterEach, afterAll } from 'vitest'
 import { sql, eq } from 'drizzle-orm'
 import { app } from '../src/server/app'
 import { getDb } from '../src/server/db'
@@ -1869,6 +1869,166 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       const noteData: any = await checkRes.json()
       expect(noteData.data.title).toBe('Titulo Batch Alterado')
       expect(noteData.data.user_id).toBe(testUserId)
+    })
+
+    it('Regra authenticated: leitura livre, mas UPDATE/DELETE apenas nas próprias linhas', async () => {
+      const db = await getDb()
+      await db.run(sql`DROP TABLE IF EXISTS user_scoped_notes`)
+      await app.request('/api/v1/admin/tables', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({
+          name: 'user_scoped_notes',
+          columns: [
+            { name: 'id', type: 'TEXT', primaryKey: true },
+            { name: 'title', type: 'TEXT' },
+            { name: 'user_id', type: 'TEXT' },
+          ],
+        }),
+      })
+
+      await app.request('/api/v1/admin/tables/user_scoped_notes/policy', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({
+          rlsEnabled: true,
+          selectRule: 'authenticated',
+          insertRule: 'authenticated',
+          updateRule: 'authenticated',
+          deleteRule: 'authenticated',
+          ownerColumn: 'user_id',
+        }),
+      })
+
+      // Cria um segundo usuário final para testar isolamento horizontal
+      const otherEmail = 'sectest2@appdomain.com'
+      try {
+        const other = await db
+          .select()
+          .from(users)
+          .where(eq(users.email, otherEmail))
+          .get()
+        if (other) {
+          await db.delete(accounts).where(eq(accounts.userId, other.id))
+          await db.delete(users).where(eq(users.id, other.id))
+        }
+      } catch {}
+
+      const signUpRes = await app.request('/api/v1/auth/sign-up/email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Other Test User',
+          email: otherEmail,
+          password: 'senha-app-user-456',
+        }),
+      })
+      const otherCookie = signUpRes.headers.get('set-cookie')?.split(';')[0] || ''
+      expect(otherCookie).not.toBe('')
+
+      // Insere nota como testUserId
+      const insertRes = await app.request('/api/v1/db/user_scoped_notes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: testUserCookie },
+        body: JSON.stringify({ id: 'scoped-note-1', title: 'Nota do dono' }),
+      })
+      expect(insertRes.status).toBe(201)
+
+      // Leitura por outro usuário autenticado: permitida (regra authenticated no SELECT)
+      const listRes = await app.request('/api/v1/db/user_scoped_notes?select=id,title,user_id', {
+        headers: { Cookie: otherCookie },
+      })
+      expect(listRes.status).toBe(200)
+      const listJson: any = await listRes.json()
+      expect(listJson.data.map((r: any) => r.id)).toContain('scoped-note-1')
+
+      // UPDATE por outro usuário: bloqueado
+      const patchRes = await app.request('/api/v1/db/user_scoped_notes/scoped-note-1', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: otherCookie },
+        body: JSON.stringify({ title: 'Invadido' }),
+      })
+      expect(patchRes.status).toBe(404)
+
+      // DELETE por outro usuário: bloqueado (e não reporta sucesso falso)
+      const deleteRes = await app.request('/api/v1/db/user_scoped_notes/scoped-note-1', {
+        method: 'DELETE',
+        headers: { Cookie: otherCookie },
+      })
+      expect(deleteRes.status).toBe(404)
+
+      // O dono ainda consegue atualizar e remover
+      const ownerPatch = await app.request('/api/v1/db/user_scoped_notes/scoped-note-1', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: testUserCookie },
+        body: JSON.stringify({ title: 'Nota atualizada pelo dono' }),
+      })
+      expect(ownerPatch.status).toBe(200)
+
+      const ownerDelete = await app.request('/api/v1/db/user_scoped_notes/scoped-note-1', {
+        method: 'DELETE',
+        headers: { Cookie: testUserCookie },
+      })
+      expect(ownerDelete.status).toBe(200)
+    })
+
+    afterAll(async () => {
+      const db = await getDb()
+      try {
+        await db.run(sql`DROP TABLE IF EXISTS user_scoped_notes`)
+        const other = await db
+          .select()
+          .from(users)
+          .where(eq(users.email, 'sectest2@appdomain.com'))
+          .get()
+        if (other) {
+          await db.delete(accounts).where(eq(accounts.userId, other.id))
+          await db.delete(users).where(eq(users.id, other.id))
+        }
+      } catch {}
+    })
+
+    it('Política authenticated com coluna de dono inexistente falha como 403, não 500', async () => {
+      const db = await getDb()
+      await db.run(sql`DROP TABLE IF EXISTS no_owner_col_table`)
+      await app.request('/api/v1/admin/tables', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({
+          name: 'no_owner_col_table',
+          columns: [
+            { name: 'id', type: 'TEXT', primaryKey: true },
+            { name: 'title', type: 'TEXT' },
+          ],
+        }),
+      })
+
+      await app.request('/api/v1/admin/tables/no_owner_col_table/policy', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({
+          rlsEnabled: true,
+          selectRule: 'authenticated',
+          updateRule: 'authenticated',
+          ownerColumn: 'user_id',
+        }),
+      })
+
+      // SELECT com authenticated não usa a coluna de dono: continua liberado
+      const readRes = await app.request('/api/v1/db/no_owner_col_table', {
+        headers: { Cookie: testUserCookie },
+      })
+      expect(readRes.status).toBe(200)
+
+      const res = await app.request('/api/v1/db/no_owner_col_table/some-id', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: testUserCookie },
+        body: JSON.stringify({ title: 'x' }),
+      })
+      expect(res.status).toBe(403)
+      const json: any = await res.json()
+      expect(json.error.code).toBe('FORBIDDEN')
+      await db.run(sql`DROP TABLE IF EXISTS no_owner_col_table`)
     })
 
     it('Bloqueio estrito de acesso direto a tabelas criptográficas de sistema (jwks, passkeys, two_factors)', async () => {

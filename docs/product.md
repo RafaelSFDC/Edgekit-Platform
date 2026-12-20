@@ -100,7 +100,7 @@ Dentro do ecossistema Edgekit existem dois conceitos fundamentais que **não se 
 * **Decisão:** Cada tabela criada no banco de dados nasce **completamente bloqueada** (`deny-by-default`). O acesso é liberado por operação (`SELECT`, `INSERT`, `UPDATE`, `DELETE`) através de regras declarativas:
   - `disabled`: Ninguém acessa (apenas admin/service_role).
   - `public`: Acesso livre (mesmo com chave anônima).
-  - `authenticated`: Exige usuário logado (`auth.id IS NOT NULL`).
+  - `authenticated`: Exige usuário logado (`auth.id IS NOT NULL`). Leitura livre para autenticados; em `UPDATE`/`DELETE` restringe às linhas do próprio usuário (`coluna_dono = auth.id`).
   - `owner`: Permite acesso se `coluna_dono = auth.id`.
   - `org_member`: Permite acesso se `coluna_org = auth.active_organization_id`.
   - `custom_sql`: Expressões dinâmicas compiladas de forma segura.

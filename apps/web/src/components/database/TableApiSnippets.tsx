@@ -99,6 +99,7 @@ const res = await fetch('${originUrl}/api/v1/db/${tableName}/RECORD_ID', {
 });
 
 const result = await res.json();
+if (!res.ok) throw new Error(result?.error?.message || 'Falha ao remover registro');
 console.log('Registro removido com sucesso!');`,
 
       realtime: `// Escutar eventos CDC em tempo real via Edgekit Client SDK

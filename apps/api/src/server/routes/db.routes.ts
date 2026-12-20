@@ -118,6 +118,18 @@ async function resolveTableAccessWithEngine(
     throw new Error(result.error || `Acesso negado na tabela "${table}".`)
   }
 
+  // Política mal configurada (coluna de dono inexistente) deve falhar como acesso negado,
+  // não como erro interno de SQL no meio da query. Só vale quando a coluna é realmente usada:
+  // SELECT com `authenticated` não filtra por dono.
+  if (result.ownerColumn && (result.whereCondition || action === 'insert')) {
+    const columns = await getTableColumns(db, table)
+    if (columns.size > 0 && !columns.has(result.ownerColumn.toLowerCase())) {
+      throw new Error(
+        `Acesso negado: a coluna de dono "${result.ownerColumn}" configurada na política não existe na tabela "${table}".`,
+      )
+    }
+  }
+
   return result
 }
 
@@ -917,7 +929,7 @@ dbRoutes.post('/batch', async (c) => {
 
   try {
     const queries: SQL[] = []
-    const opsMeta: Array<{ type: 'insert' | 'update' | 'delete'; table: string; record: any }> = []
+    const opsMeta: Array<{ type: 'insert' | 'update' | 'delete'; table: string }> = []
 
     for (const op of operations) {
       const table = sanitizeIdentifier(op.table)
@@ -949,7 +961,7 @@ dbRoutes.post('/batch', async (c) => {
         queries.push(
           sql`INSERT INTO ${sql.raw(`\`${table}\``)} (${columnsSql}) VALUES (${valuesSql}) RETURNING *`,
         )
-        opsMeta.push({ type: 'insert', table, record })
+        opsMeta.push({ type: 'insert', table })
       } else if (action === 'update') {
         const id = op.id || op.data?.id
         if (!id) {
@@ -988,7 +1000,7 @@ dbRoutes.post('/batch', async (c) => {
         queries.push(
           sql`UPDATE ${sql.raw(`\`${table}\``)} SET ${setClauses} WHERE ${whereClause} RETURNING *`,
         )
-        opsMeta.push({ type: 'update', table, record: { id, ...data } })
+        opsMeta.push({ type: 'update', table })
       } else if (action === 'delete') {
         const id = op.id
         if (!id) {
@@ -1000,16 +1012,17 @@ dbRoutes.post('/batch', async (c) => {
         }
         const whereClause = sql.join(whereConditions, sql.raw(' AND '))
         queries.push(sql`DELETE FROM ${sql.raw(`\`${table}\``)} WHERE ${whereClause} RETURNING *`)
-        opsMeta.push({ type: 'delete', table, record: { id } })
+        opsMeta.push({ type: 'delete', table })
       }
     }
 
     const rawResults = await executeBatchQueries(db, queries)
 
-    // Emissão CDC para cada registro modificado
+    // Emissão CDC apenas para operações que realmente afetaram uma linha
     for (let i = 0; i < opsMeta.length; i++) {
       const meta = opsMeta[i]
-      const resRow = rawResults[i]?.[0] || meta.record
+      const resRow = rawResults[i]?.[0]
+      if (!resRow) continue
       await broadcastDatabaseEvent(c, meta.table, meta.type.toUpperCase() as any, resRow)
     }
 
@@ -1199,10 +1212,24 @@ dbRoutes.delete('/:table/:id', async (c) => {
     }
 
     const whereClause = sql.join(whereConditions, sql.raw(' AND '))
-    const deleteQuery = sql`DELETE FROM ${sql.raw(`\`${table}\``)} WHERE ${whereClause}`
+    const deleted: any[] = await db.all(
+      sql`DELETE FROM ${sql.raw(`\`${table}\``)} WHERE ${whereClause} RETURNING *`,
+    )
 
-    await db.run(deleteQuery)
-    await broadcastDatabaseEvent(c, table, 'DELETE', { id })
+    if (!deleted || deleted.length === 0) {
+      return c.json(
+        {
+          success: false,
+          error: {
+            message: 'Registro não encontrado ou você não possui permissão para removê-lo.',
+            code: 'NOT_FOUND_OR_FORBIDDEN',
+          },
+        },
+        404,
+      )
+    }
+
+    await broadcastDatabaseEvent(c, table, 'DELETE', deleted[0])
 
     return c.json({ success: true, message: `Registro removido com sucesso de ${table}`, id })
   } catch (err: any) {
