@@ -6,6 +6,7 @@ import { secureHeaders } from 'hono/secure-headers'
 import type { AppEnv } from './types'
 import { checkIpAccess, resolveCorsOrigin } from './auth/security'
 import { authContextMiddleware } from './auth/middleware'
+import { d1SessionMiddleware } from './middleware/d1-session'
 import { cachePrivacyMiddleware } from './middleware/cache-privacy'
 import { rateLimit } from './middleware/rate-limit'
 import { auditMutations } from './auth/audit'
@@ -48,6 +49,7 @@ app.use('/api/*', async (c, next) => {
   }
   await next()
 })
+app.use('/api/*', d1SessionMiddleware())
 app.use('/api/*', authContextMiddleware())
 
 // Rate limiting nas rotas sensíveis (após o contexto de identidade)

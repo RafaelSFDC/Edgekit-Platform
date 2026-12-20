@@ -6,6 +6,7 @@ import { nanoid } from 'nanoid'
 
 import { getBindings } from '../env'
 import { bundledMigrations } from './d1-dev-migrations.generated'
+import { getD1Session } from './d1-session'
 import * as schema from './schema'
 
 export type AppDatabase = BaseSQLiteDatabase<
@@ -179,9 +180,14 @@ export async function getDatabaseRuntime(): Promise<DatabaseRuntime> {
   const bindings = await getBindings()
 
   if (bindings.DB) {
-    if (!d1DbInstance || d1DatabaseBinding !== bindings.DB) {
-      d1DbInstance = drizzleD1(bindings.DB, { schema })
-      d1DatabaseBinding = bindings.DB
+    // Quando há uma sessão D1 do request (Sessions API), as queries passam por ela
+    // para garantir read-your-writes; o bootstrap de migrações usa o binding direto.
+    const session = getD1Session()
+    const d1Binding: unknown = session?.db ?? bindings.DB
+
+    if (!d1DbInstance || d1DatabaseBinding !== d1Binding) {
+      d1DbInstance = drizzleD1(d1Binding as any, { schema })
+      d1DatabaseBinding = d1Binding
     }
 
     const db = d1DbInstance
