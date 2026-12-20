@@ -1,4 +1,4 @@
-import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 
 // =========================================================================
 // 1. PLATFORM ADMIN & SYSTEM TABLES (Prefixo _ek_*)
@@ -86,7 +86,7 @@ export const ekStorageObjects = sqliteTable(
   {
     id: text('id').primaryKey(),
     bucket: text('bucket').notNull(),
-    key: text('key').notNull().unique(),
+    key: text('key').notNull(),
     name: text('name').notNull(),
     size: integer('size').notNull(),
     mimeType: text('mime_type').notNull(),
@@ -97,6 +97,7 @@ export const ekStorageObjects = sqliteTable(
     updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull(),
   },
   (table) => [
+    uniqueIndex('uidx_ek_storage_objects_bucket_key').on(table.bucket, table.key),
     index('idx_ek_storage_objects_bucket').on(table.bucket),
     index('idx_ek_storage_objects_user_id').on(table.userId),
   ],

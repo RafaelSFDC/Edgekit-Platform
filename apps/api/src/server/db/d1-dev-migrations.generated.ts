@@ -311,4 +311,9 @@ CREATE INDEX IF NOT EXISTS \`idx_sessions_user_id\` ON \`sessions\` (\`user_id\`
 CREATE INDEX \`idx_ek_webhook_deliveries_webhook_id\` ON \`_ek_webhook_deliveries\` (\`webhook_id\`);--> statement-breakpoint
 CREATE INDEX \`idx_ek_webhook_deliveries_created_at\` ON \`_ek_webhook_deliveries\` (\`created_at\`);`,
   },
+  {
+    tag: "0007_lovely_marauders",
+    sql: `DROP INDEX IF EXISTS \`_ek_storage_objects_key_unique\`;--> statement-breakpoint
+CREATE UNIQUE INDEX \`uidx_ek_storage_objects_bucket_key\` ON \`_ek_storage_objects\` (\`bucket\`,\`key\`);`,
+  },
 ]

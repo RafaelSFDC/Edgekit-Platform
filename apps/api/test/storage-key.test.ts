@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest'
-import { decodeStorageKeyPath, encodeStorageKeyPath } from '../src/server/storage/r2'
+import { eq } from 'drizzle-orm'
+import { decodeStorageKeyPath, encodeStorageKeyPath, r2ObjectKey } from '../src/server/storage/r2'
+import { getDb } from '../src/server/db'
+import { ekStorageObjects } from '../src/server/db/schema'
+
+// Isola este arquivo do dev.db real (getBindings lê DATABASE_URL na primeira chamada).
+process.env.DATABASE_URL = ':memory:'
 
 const MARKER = '/api/v1/storage/bkt/file/'
 
@@ -24,6 +30,34 @@ describe('Storage key encoding', () => {
       'dupla//barra/',
     ]) {
       expect(roundTrip(key)).toBe(key)
+    }
+  })
+
+  it('prefixa a chave do R2 com o bucket', () => {
+    expect(r2ObjectKey('bucket-a', 'docs/a.txt')).toBe('bucket-a/docs/a.txt')
+    expect(r2ObjectKey('bucket-a', 'x')).not.toBe(r2ObjectKey('bucket-b', 'x'))
+  })
+
+  it('permite a mesma key em buckets diferentes, mas não duplicada no mesmo bucket', async () => {
+    const db = await getDb()
+    const base = {
+      name: 'dup.txt',
+      size: 1,
+      mimeType: 'text/plain',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    }
+
+    await db.delete(ekStorageObjects).where(eq(ekStorageObjects.key, 'shared/dup.txt'))
+    try {
+      await db.insert(ekStorageObjects).values({ id: 'dup-a', bucket: 'bucket-a', key: 'shared/dup.txt', ...base })
+      await db.insert(ekStorageObjects).values({ id: 'dup-b', bucket: 'bucket-b', key: 'shared/dup.txt', ...base })
+
+      await expect(
+        db.insert(ekStorageObjects).values({ id: 'dup-c', bucket: 'bucket-a', key: 'shared/dup.txt', ...base }),
+      ).rejects.toThrow(/UNIQUE/)
+    } finally {
+      await db.delete(ekStorageObjects).where(eq(ekStorageObjects.key, 'shared/dup.txt'))
     }
   })
 })

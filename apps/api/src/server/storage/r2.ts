@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm'
+import { and, eq, ne } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { getDb } from '../db'
 import { ekStorageObjects, ekStorageBuckets } from '../db/schema'
@@ -212,6 +212,11 @@ export async function validateBucketPolicy(
   return { allowed: true }
 }
 
+/** Chave real no R2: prefixada pelo bucket para que buckets irmãos não colidam. */
+export function r2ObjectKey(bucket: string, key: string): string {
+  return `${bucket}/${key}`
+}
+
 export async function uploadFile(options: {
   bucket: string
   key: string
@@ -228,7 +233,7 @@ export async function uploadFile(options: {
 
   // 1. Armazenar no R2 se disponível (streaming direto, sem bufferizar o arquivo)
   if (bindings.STORAGE_BUCKET) {
-    await bindings.STORAGE_BUCKET.put(options.key, options.fileData as any, {
+    await bindings.STORAGE_BUCKET.put(r2ObjectKey(options.bucket, options.key), options.fileData as any, {
       httpMetadata: {
         contentType: options.mimeType,
       },
@@ -309,7 +314,10 @@ export async function getFile(
         r2Options = { range: { offset: range.offset } }
       }
     }
-    const object: any = await bindings.STORAGE_BUCKET.get(key, r2Options)
+    const object: any =
+      (await bindings.STORAGE_BUCKET.get(r2ObjectKey(bucket, key), r2Options)) ??
+      // Compatibilidade de leitura com objetos gravados antes do prefixo por bucket.
+      (await bindings.STORAGE_BUCKET.get(key, r2Options))
     if (!object || !object.body) return null
 
     let contentRange: string | undefined
@@ -367,7 +375,18 @@ export async function deleteFile(bucket: string, key: string): Promise<boolean> 
   const db = await getDb()
 
   if (bindings.STORAGE_BUCKET) {
-    await bindings.STORAGE_BUCKET.delete(key)
+    await bindings.STORAGE_BUCKET.delete(r2ObjectKey(bucket, key))
+
+    // Objetos gravados antes do prefixo por bucket só são removidos quando nenhum
+    // outro bucket referencia a mesma key (o legado era compartilhado).
+    const otherBucket = await db
+      .select({ id: ekStorageObjects.id })
+      .from(ekStorageObjects)
+      .where(and(eq(ekStorageObjects.key, key), ne(ekStorageObjects.bucket, bucket)))
+      .get()
+    if (!otherBucket) {
+      await bindings.STORAGE_BUCKET.delete(key)
+    }
   } else {
     try {
       const { unlink } = await import('node:fs/promises')
