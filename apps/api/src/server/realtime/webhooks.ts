@@ -46,6 +46,38 @@ export async function verifyWebhookSignature(
 }
 
 /**
+ * Casa um evento emitido (`db:<table>:<event>`) com a lista assinada no webhook.
+ * Formas aceitas (case-insensitive): `*`, `db:<table>:<event>`, `<table>.<event>`,
+ * `<table>.*` e `<EVENT>` (qualquer tabela).
+ */
+export function webhookMatchesEvent(
+  subscribed: string[],
+  event: string,
+  table?: string,
+): boolean {
+  if (!Array.isArray(subscribed) || subscribed.length === 0) return false
+
+  const normalized = subscribed
+    .map((entry) => String(entry).trim().toLowerCase())
+    .filter(Boolean)
+
+  if (normalized.includes('*')) return true
+
+  const eventLower = event.trim().toLowerCase()
+  const parts = eventLower.split(':')
+  const eventTable = (table || (parts[0] === 'db' ? parts[1] : '')).toLowerCase()
+  const eventAction = parts[parts.length - 1]
+
+  return normalized.some((entry) => {
+    if (entry === eventLower) return true
+    if (entry === eventAction) return true
+    if (eventTable && entry === `${eventTable}.${eventAction}`) return true
+    if (eventTable && entry === `${eventTable}.*`) return true
+    return false
+  })
+}
+
+/**
  * Despacha eventos para os webhooks ativos correspondentes.
  * Entrega com egress seguro (SSRF-safe), retries (5xx/429/erro de rede) quando
  * há executionCtx e registra cada entrega em _ek_webhook_deliveries.
@@ -87,15 +119,7 @@ export async function dispatchWebhooks(
 
       try {
         const parsedEvents: string[] = JSON.parse(wh.events || '["*"]')
-        const table = options?.table
-
-        if (
-          parsedEvents.includes('*') ||
-          parsedEvents.includes(event) ||
-          (table && (parsedEvents.includes(`${table}.${event}`) || parsedEvents.includes(`${table}.*`)))
-        ) {
-          matched = true
-        }
+        matched = webhookMatchesEvent(parsedEvents, event, options?.table)
       } catch {
         matched = false
       }
