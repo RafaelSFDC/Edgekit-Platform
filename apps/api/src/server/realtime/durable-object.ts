@@ -59,15 +59,17 @@ export class RealtimeDurableObject extends DurableObject {
         isAdmin,
       }
 
-      // Aceita WebSocket no contexto de hibernação da Cloudflare com tags
-      this.ctx.acceptWebSocket(server, initialChannels)
+      // Aceita WebSocket no contexto de hibernação da Cloudflare.
+      // Sem tags: elas são imutáveis após o accept e não refletem subscribe/unsubscribe,
+      // então o attachment é a única fonte de verdade dos canais.
+      this.ctx.acceptWebSocket(server)
       ;(server as any).serializeAttachment(attachment)
 
-      // Notifica entrada do usuário no canal inicial, se houver
-      if (initialChannel) {
-        this.broadcast(initialChannel, {
+      // Notifica entrada do usuário no canal inicial aceito, se houver
+      if (initialChannels.length > 0) {
+        this.broadcast(initialChannels[0], {
           id: crypto.randomUUID(),
-          channel: initialChannel,
+          channel: initialChannels[0],
           event: 'presence.join',
           payload: { userId, userName },
           timestamp: Date.now(),
@@ -154,12 +156,6 @@ export class RealtimeDurableObject extends DurableObject {
             session.channels.push(cleanChannel)
             ;(ws as any).serializeAttachment(session)
 
-            try {
-              if (typeof (this.ctx as any).setWebSocketTags === 'function') {
-                (this.ctx as any).setWebSocketTags(ws, session.channels)
-              }
-            } catch {}
-
             // Emite notificação de presença
             this.broadcast(cleanChannel, {
               id: crypto.randomUUID(),
@@ -188,12 +184,6 @@ export class RealtimeDurableObject extends DurableObject {
           const cleanChannel = channelToUnsub.trim()
           session.channels = session.channels.filter((c) => c !== cleanChannel)
           ;(ws as any).serializeAttachment(session)
-
-          try {
-            if (typeof (this.ctx as any).setWebSocketTags === 'function') {
-              (this.ctx as any).setWebSocketTags(ws, session.channels)
-            }
-          } catch {}
 
           this.broadcast(cleanChannel, {
             id: crypto.randomUUID(),
@@ -249,7 +239,29 @@ export class RealtimeDurableObject extends DurableObject {
     }
   }
 
-  async webSocketClose(ws: WebSocket, _code: number, _reason: string) {
+  async webSocketClose(ws: WebSocket, code: number, reason: string) {
+    this.notifyLeave(ws)
+    try {
+      if (code >= 1000 && code < 5000 && ![1004, 1005, 1006, 1015].includes(code)) {
+        ws.close(code, reason)
+      } else {
+        ws.close()
+      }
+    } catch {
+      // Socket já encerrado
+    }
+  }
+
+  async webSocketError(_ws: WebSocket, error: any) {
+    // webSocketError não implica desconexão: o fechamento é tratado em webSocketClose.
+    console.warn('[Realtime] Erro de WebSocket:', error)
+  }
+
+  private leftSockets = new WeakSet<WebSocket>()
+
+  private notifyLeave(ws: WebSocket) {
+    if (this.leftSockets.has(ws)) return
+    this.leftSockets.add(ws)
     try {
       const session = (ws as any).deserializeAttachment() as WebSocketAttachment | null
       if (session && session.channels && session.channels.length > 0) {
@@ -268,48 +280,11 @@ export class RealtimeDurableObject extends DurableObject {
     }
   }
 
-  async webSocketError(ws: WebSocket, _error: any) {
-    try {
-      const session = (ws as any).deserializeAttachment() as WebSocketAttachment | null
-      if (session && session.channels && session.channels.length > 0) {
-        for (const channel of session.channels) {
-          this.broadcast(channel, {
-            id: crypto.randomUUID(),
-            channel,
-            event: 'presence.leave',
-            payload: { userId: session.userId, userName: session.userName },
-            timestamp: Date.now(),
-          })
-        }
-      }
-    } catch {
-      // Ignora erro em falha de conexão
-    }
-  }
-
   private broadcast(channel: string, message: RealtimeMessage): number {
     const payload = JSON.stringify(message)
     let delivered = 0
 
-    // 1. Otimização por tags se suportado nativamente pelo Hibernation API
-    try {
-      const taggedSockets =
-        typeof (this.ctx as any).getWebSockets === 'function'
-          ? (this.ctx as any).getWebSockets(channel)
-          : null
-
-      if (taggedSockets && taggedSockets.length > 0) {
-        for (const ws of taggedSockets) {
-          try {
-            ws.send(payload)
-            delivered++
-          } catch {}
-        }
-        return delivered
-      }
-    } catch {}
-
-    // 2. Fallback resiliente: itera todas as conexões hibernadas inspecionando attachment
+    // O attachment é a fonte de verdade: reflita subscribe/unsubscribe e sobrevive à hibernação.
     for (const ws of this.ctx.getWebSockets()) {
       try {
         const session = (ws as any).deserializeAttachment() as WebSocketAttachment | null

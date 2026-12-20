@@ -87,14 +87,14 @@ Cada bucket criado (ex.: `avatars`, `public-docs`, `invoices`) possui:
 Construído sobre **Durable Objects com a WebSocket Hibernation API** da Cloudflare para suportar conexões de longo prazo com custo e consumo de memória mínimos:
 
 ### 4.1. Persistência de Presença durante Hibernação
-- O erro do código legado (perda de estado em `Map` na memória) é resolvido usando `ws.serializeAttachment({ userId, userName, channel, role })`.
-- Quando o Durable Object acorda da hibernação para processar uma mensagem, ele recupera todos os clientes ativos usando `this.ctx.getWebSockets(channel)` e `ws.deserializeAttachment()`.
+- O erro do código legado (perda de estado em `Map` na memória) é resolvido usando `ws.serializeAttachment({ userId, userName, channels, role })`.
+- Quando o Durable Object acorda da hibernação para processar uma mensagem, ele recupera todos os clientes ativos com `this.ctx.getWebSockets()` e filtra por `ws.deserializeAttachment().channels`. O attachment é a fonte de verdade: as tags do `acceptWebSocket` são imutáveis e não acompanham subscribe/unsubscribe.
 
 ### 4.2. Autorização de Canais e Proteção de CDC
 - **Canais `db:<table>`:**
   - Clientes WebSocket **não podem** enviar mensagens manuais para canais `db:*` (bloqueio total de broadcast externo).
   - O evento de CDC (Change Data Capture) gerado nas mutações do banco de dados passa pela Policy Engine antes de ser encaminhado.
-  - Se a tabela tiver regra `owner`, o Durable Object só entrega a notificação aos sockets cujo `userId` anexado corresponde ao dono do registro alterado.
+  - A autorização por linha é aplicada na Data API (Policy Engine) antes do evento ser emitido; o Durable Object entrega o CDC aos sockets inscritos no canal `db:<table>`.
 - **Canais Customizados (`room:*`, `broadcast:*`):**
   - Autenticação obrigatória no handshake WebSocket.
   - Permite troca de mensagens pub/sub e sincronização de presença entre múltiplos usuários conectados.

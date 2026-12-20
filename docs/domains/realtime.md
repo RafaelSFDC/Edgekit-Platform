@@ -20,9 +20,9 @@ O subsistema de Realtime é projetado para entregar mensagens com latência sub-
                                        │
                                        ▼
                        Hub Durable Object (`REALTIME`)
-                       ├── WebSocket Hibernation API (Até 32.768 conexões ociosas)
-                       ├── WebSocket Tags por Canal (`db:posts`, `chat:1`, `user:123`)
-                       └── Presence State Tracker (`presence.join`, `presence.leave`)
+                      ├── WebSocket Hibernation API (Até 32.768 conexões ociosas)
+                      ├── Assinatura Dinâmica por Canal (attachment do socket)
+                      └── Presence State Tracker (`presence.join`, `presence.leave`)
 ```
 
 ---
@@ -38,16 +38,16 @@ No Edgekit Platform, isso é considerado um **anti-pattern grave** pelos seguint
 
 ---
 
-## 3. Cloudflare Hibernation API & WebSocket Tags
+## 3. Cloudflare Hibernation API & Assinatura por Attachment
 
 A Cloudflare oferece suporte nativo à hibernação de WebSockets em Durable Objects (`ctx.acceptWebSocket`), permitindo:
 1. **Consumo Zero de CPU enquanto Ocioso:**
    Quando os clientes estão apenas ouvindo sem mensagens trafegando, a memória do V8 isolate é suspensa pelo runtime da Cloudflare. A CPU só é tarifada no microssegundo em que uma mensagem é transmitida.
 2. **Capacidade para até 32.768 Conexões por DO:**
    Um único Hub Durable Object consegue manter até 32.768 conexões ativas simultaneamente, atendendo com folga praticamente qualquer projeto self-hosted em produção.
-3. **Distribuição Cirúrgica com Tags:**
-   Cada WebSocket recebe tags correspondentes aos canais em que está inscrito (ex: `channel:db:posts`, `channel:user:usr_123`).
-   Quando ocorre uma alteração, o DO despacha a mensagem **exclusivamente** para os sockets que possuem aquela tag via `ctx.getWebSockets(tag)`.
+3. **Distribuição por Assinatura:**
+   Cada WebSocket guarda no attachment a lista de canais em que está inscrito (ex: `db:posts`, `user:usr_123`). As tags do `acceptWebSocket` são imutáveis e não acompanham subscribe/unsubscribe, então o attachment é a fonte de verdade.
+   Quando ocorre uma alteração, o DO itera os sockets hibernados e despacha a mensagem **exclusivamente** aos que assinaram aquele canal via `ws.deserializeAttachment()`.
 
 ---
 
@@ -63,7 +63,7 @@ Enviado pelo cliente para começar a escutar eventos de um tópico ou tabela:
   "channel": "db:pedidos"
 }
 ```
-O backend adiciona a tag `"channel:db:pedidos"` ao socket do cliente e responde confirmando a inscrição.
+O backend registra o canal no attachment do socket do cliente e responde confirmando a inscrição.
 
 ### 4.2. Cancelar Assinatura (`unsubscribe`)
 Enviado pelo cliente ao sair de uma tela ou fechar um componente:
@@ -73,7 +73,7 @@ Enviado pelo cliente ao sair de uma tela ou fechar um componente:
   "channel": "db:pedidos"
 }
 ```
-O backend remove a tag daquele socket.
+O backend remove o canal do attachment daquele socket.
 
 ### 4.3. Disparo de Broadcast (`broadcast`)
 Enviado por um cliente (ou via HTTP pela API) para transmitir dados aos demais ouvintes daquele canal:

@@ -14,7 +14,7 @@ O desenvolvedor obtém, em um único deploy:
 - **Banco de Dados Relacional:** Cloudflare D1 com Policy Engine declarativa (estilo PocketBase).
 - **Autenticação Moderna:** Better Auth integrado nativamente, com suporte a sessões, 2FA, Magic Links e Organizações.
 - **Armazenamento de Arquivos:** Cloudflare R2 com URLs pré-assinadas criptográficas (HMAC-SHA256) e streaming com suporte a Range requests (HTTP 206).
-- **Tempo Real & Eventos:** Cloudflare Durable Objects com WebSockets hibernáveis multiplexados por tags e Change Data Capture (CDC).
+- **Tempo Real & Eventos:** Cloudflare Durable Objects com WebSockets hibernáveis multiplexados por canal e Change Data Capture (CDC).
 - **Webhooks Seguros:** Envio de eventos em background com assinaturas digitais HMAC-SHA256 (`X-Edgekit-Signature`).
 - **Dashboard Studio Integrado:** Painel web SPA (React 19, Tailwind CSS v4) para gerenciar dados, schemas, arquivos, usuários e logs.
 
@@ -119,13 +119,13 @@ Dentro do ecossistema Edgekit existem dois conceitos fundamentais que **não se 
 
 ---
 
-### 2.9. Realtime: 1 Hub Durable Object com Multiplexação por Tags
-* **Decisão:** Em vez de abrir múltiplas conexões WebSocket ou forçar 1 DO por organização, o cliente mantém **uma única conexão WebSocket** com um Hub Durable Object, utilizando as **WebSocket Tags** nativas da Cloudflare para assinar e desassinar canais dinamicamente.
+### 2.9. Realtime: 1 Hub Durable Object com Multiplexação por Canal
+* **Decisão:** Em vez de abrir múltiplas conexões WebSocket ou forçar 1 DO por organização, o cliente mantém **uma única conexão WebSocket** com um Hub Durable Object, usando o **attachment do socket** para assinar e desassinar canais dinamicamente.
 * **O Porquê:**
   1. **Apenas 1 conexão no cliente:** Dispositivos móveis e navegadores sofrem com consumo de bateria e latência ao manter vários WebSockets abertos. Com multiplexação, um único túnel recebe mensagens de posts, chat, notificações e status.
   2. **Hibernação Nativa (Custo Zero de CPU):** A Cloudflare Hibernation API suspende conexões ociosas. O DO só gasta ciclos de CPU no instante em que transmite uma mensagem.
   3. **Capacidade Massiva:** Um único DO suporta até **32.768 conexões simultâneas**. Para a arquitetura de 1 deploy por projeto, isso cobre a necessidade de praticamente qualquer aplicação em produção.
-  4. **Entrega Cirúrgica:** `ctx.getWebSockets("canal")` entrega o evento instantaneamente apenas aos sockets inscritos naquela tag.
+  4. **Entrega Cirúrgica:** o attachment de cada socket lista seus canais; o DO entrega o evento apenas aos sockets inscritos naquele canal.
 
 ---
 
@@ -170,7 +170,7 @@ Dentro do ecossistema Edgekit existem dois conceitos fundamentais que **não se 
 4. **Sem concessões na qualidade:**
    - Todo código novo deve compilar com 0 erros no TypeScript (`pnpm typecheck`), ter 0 erros no linter (`pnpm lint`) e possuir testes automatizados no Vitest (`pnpm test`).
 5. **Simplicidade sobre abstrações desnecessárias:**
-   - Se uma funcionalidade puder ser resolvida de maneira elegante com recursos nativos da Cloudflare (como WebSocket Tags ou R2 Ranges), nunca introduza bibliotecas pesadas de terceiros.
+   - Se uma funcionalidade puder ser resolvida de maneira elegante com recursos nativos da Cloudflare (como a WebSocket Hibernation API ou R2 Ranges), nunca introduza bibliotecas pesadas de terceiros.
 
 ---
 
@@ -181,5 +181,5 @@ Para detalhes completos de implementação, algoritmos, rotas e payloads de cada
 - 🗄️ [**Banco de Dados & Policy Engine**](./domains/database.md): D1 + better-sqlite3 local, motor de políticas PocketBase-style compilado para SQL, filtros avançados e Change Data Capture (CDC).
 - 🔐 [**Autenticação & Identidade**](./domains/auth.md): Dual Identity (`_ek_admins` vs `users`), PBKDF2 WebCrypto, sessões HttpOnly, Setup Wizard imutável e plugins Better Auth.
 - 🪣 [**Armazenamento de Arquivos**](./domains/storage.md): Cloudflare R2, URLs pré-assinadas com HMAC-SHA256, HTTP Range streaming (206) e quotas por bucket.
-- ⚡ [**Tempo Real & Durable Objects**](./domains/realtime.md): Hub DO com multiplexação por tags sobre uma única conexão WebSocket (Cloudflare Hibernation API) e Presence API.
+- ⚡ [**Tempo Real & Durable Objects**](./domains/realtime.md): Hub DO com multiplexação por canal sobre uma única conexão WebSocket (Cloudflare Hibernation API) e Presence API.
 - 🪝 [**Webhooks HTTP & Assinaturas**](./domains/webhooks.md): Despacho assíncrono em background (`waitUntil`), assinaturas criptográficas `X-Edgekit-Signature` e ferramenta de Ping Test com latência.

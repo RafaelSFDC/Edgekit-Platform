@@ -1404,14 +1404,16 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
         this.tags.set(ws, tags)
       }
 
-      getWebSockets(_tag?: string) {
-        return this.webSockets
+      getWebSockets(tag?: string) {
+        if (!tag) return this.webSockets
+        return this.webSockets.filter((ws) => (this.tags.get(ws) || []).includes(tag))
       }
     }
 
     class MockWebSocket {
       attachment: any = null
       sentMessages: string[] = []
+      closed: { code?: number; reason?: string } | null = null
 
       serializeAttachment(val: any) {
         this.attachment = JSON.parse(JSON.stringify(val))
@@ -1424,7 +1426,34 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       send(msg: string) {
         this.sentMessages.push(msg)
       }
+
+      close(code?: number, reason?: string) {
+        this.closed = { code, reason }
+      }
     }
+
+    it('Fechamento conclui o handshake e não duplica presence.leave', async () => {
+      const { RealtimeDurableObject } = await import('../src/server/realtime/durable-object')
+      const mockState = new MockDurableObjectState()
+      const doInstance = new RealtimeDurableObject(mockState as any, {})
+
+      const ws = new MockWebSocket()
+      ws.serializeAttachment({
+        userId: 'usr_close',
+        userName: 'Closer',
+        channels: ['room'],
+        connectedAt: Date.now(),
+      })
+      mockState.acceptWebSocket(ws, [])
+
+      await doInstance.webSocketClose(ws as any, 1000, 'bye')
+      expect(ws.closed).toEqual({ code: 1000, reason: 'bye' })
+
+      const sentAfterFirst = ws.sentMessages.length
+      expect(sentAfterFirst).toBeGreaterThan(0)
+      await doInstance.webSocketClose(ws as any, 1000, 'bye')
+      expect(ws.sentMessages.length).toBe(sentAfterFirst)
+    })
 
     it('DO preserva presença e canais via serializeAttachment/deserializeAttachment ao hibernar', async () => {
       const { RealtimeDurableObject } = await import('../src/server/realtime/durable-object')
@@ -1511,6 +1540,55 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       expect(
         ws.sentMessages.some((m) => m.includes('FORBIDDEN_BROADCAST')),
       ).toBe(true)
+    })
+
+    it('Broadcast entrega a assinantes dinâmicos e respeita unsubscribe (fonte: attachment)', async () => {
+      const { RealtimeDurableObject } = await import('../src/server/realtime/durable-object')
+      const mockState = new MockDurableObjectState()
+      const doInstance = new RealtimeDurableObject(mockState as any, {})
+
+      const ws1 = new MockWebSocket()
+      ws1.serializeAttachment({
+        userId: 'usr_one',
+        userName: 'One',
+        channels: ['room'],
+        connectedAt: Date.now(),
+      })
+      mockState.acceptWebSocket(ws1, ['room'])
+
+      const ws2 = new MockWebSocket()
+      ws2.serializeAttachment({
+        userId: 'usr_two',
+        userName: 'Two',
+        channels: [],
+        connectedAt: Date.now(),
+      })
+      mockState.acceptWebSocket(ws2, [])
+      await doInstance.webSocketMessage(
+        ws2 as any,
+        JSON.stringify({ action: 'subscribe', channel: 'room' }),
+      )
+
+      const broadcast = (id: string) =>
+        doInstance.fetch(
+          new Request('http://internal/broadcast', {
+            method: 'POST',
+            body: JSON.stringify({ id, channel: 'room', event: 'ping', payload: {}, timestamp: Date.now() }),
+          }),
+        )
+
+      const first: any = await (await broadcast('msg-1')).json()
+      expect(first.delivered).toBe(2)
+
+      await doInstance.webSocketMessage(
+        ws1 as any,
+        JSON.stringify({ action: 'unsubscribe', channel: 'room' }),
+      )
+
+      const second: any = await (await broadcast('msg-2')).json()
+      expect(second.delivered).toBe(1)
+      expect(ws1.sentMessages.some((m) => m.includes('"id":"msg-2"'))).toBe(false)
+      expect(ws2.sentMessages.some((m) => m.includes('"id":"msg-2"'))).toBe(true)
     })
 
     it('CDC Subscription Protection: DO rejeita subscrição de clientes não-admin em canais db:*', async () => {
