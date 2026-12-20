@@ -11,6 +11,9 @@ import {
   createSignedStorageUrl,
   verifySignedStorageUrl,
   validateBucketPolicy,
+  decodeStorageKeyPath,
+  InvalidStoragePathError,
+  MAX_SIGNED_URL_EXPIRES_SECONDS,
 } from '../storage/r2'
 import {
   canCreateObject,
@@ -222,11 +225,16 @@ storageRoutes.post('/:bucket/signed-url', requireAuth(), async (c) => {
     return forbiddenBucket(c, requestedAction === 'write' ? 'write' : 'read')
   }
 
+  const requestedTtl = Number(expiresInSeconds)
+  const ttl = Number.isFinite(requestedTtl) && requestedTtl > 0
+    ? Math.min(Math.floor(requestedTtl), MAX_SIGNED_URL_EXPIRES_SECONDS)
+    : 3600
+
   const signed = await createSignedStorageUrl({
     bucket,
     key,
     action: requestedAction,
-    expiresInSeconds: Number(expiresInSeconds) || 3600,
+    expiresInSeconds: ttl,
   })
 
   return c.json({ success: true, data: signed })
@@ -267,24 +275,50 @@ storageRoutes.post('/:bucket/upload', requireAuth(), async (c) => {
     }
 
     const pathPrefix = (formData['path'] as string) || ''
-    const cleanPrefix = pathPrefix.replace(/^\/+|\/+$/g, '')
+    const prefixSegments = pathPrefix
+      .replace(/\\/g, '/')
+      .split('/')
+      .filter((segment) => segment && segment !== '.')
+
+    if (prefixSegments.includes('..')) {
+      return c.json(
+        {
+          success: false,
+          error: {
+            code: 'INVALID_PATH',
+            message: 'O caminho do arquivo não pode conter segmentos "..".',
+          },
+        },
+        400,
+      )
+    }
+
+    const cleanPrefix = prefixSegments.join('/')
     const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_')
     const key = cleanPrefix ? `${cleanPrefix}/${Date.now()}-${safeName}` : `${Date.now()}-${safeName}`
 
-    const arrayBuffer = await file.arrayBuffer()
+    // Visibilidade herdada do bucket: o flag por objeto não é controlado pelo cliente
+    const isPublic = config.readRule === 'public'
+
     const metadata = await uploadFile({
       bucket,
       key,
-      fileData: arrayBuffer,
+      fileData: file.stream(),
       mimeType,
       fileName: file.name,
       size: file.size,
       userId: user?.id || admin?.id || null,
-      isPublic: formData['isPublic'] !== 'false',
+      isPublic,
     })
 
     return c.json({ success: true, data: metadata }, 201)
   } catch (err: any) {
+    if (err instanceof InvalidStoragePathError) {
+      return c.json(
+        { success: false, error: { code: 'INVALID_PATH', message: err.message } },
+        400,
+      )
+    }
     return c.json(
       { success: false, error: { code: 'UPLOAD_FAILED', message: err.message } },
       500,
@@ -297,7 +331,7 @@ storageRoutes.get('/:bucket/file/*', async (c) => {
   const bucket = c.req.param('bucket')
   const url = new URL(c.req.url)
   const marker = `/storage/${bucket}/file/`
-  const key = url.pathname.slice(url.pathname.indexOf(marker) + marker.length)
+  const key = decodeStorageKeyPath(url.pathname.slice(url.pathname.indexOf(marker) + marker.length))
 
   const objectMeta = await loadObjectMetadata(bucket, key)
   if (!objectMeta) {
@@ -388,7 +422,7 @@ storageRoutes.delete('/:bucket/file/*', requireAuth(), async (c) => {
   const bucket = c.req.param('bucket')
   const url = new URL(c.req.url)
   const marker = `/storage/${bucket}/file/`
-  const key = url.pathname.slice(url.pathname.indexOf(marker) + marker.length)
+  const key = decodeStorageKeyPath(url.pathname.slice(url.pathname.indexOf(marker) + marker.length))
 
   const objectMeta = await loadObjectMetadata(bucket, key)
   if (!objectMeta) {

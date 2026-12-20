@@ -25,6 +25,57 @@ export interface SignedUrlOptions {
   expiresInSeconds?: number
 }
 
+/** Limite padrão de upload quando o bucket não tem política própria (10MB). */
+export const DEFAULT_MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+/** TTL máximo de uma URL assinada (7 dias). */
+export const MAX_SIGNED_URL_EXPIRES_SECONDS = 7 * 24 * 60 * 60
+const DEFAULT_SIGNED_URL_TTL_SECONDS = 3600
+
+/**
+ * Codifica a key inteira para uso em URLs. A barra vira %2F, então o parser de URL
+ * nunca enxerga segmentos "." ou ".." e não remove nada do caminho.
+ * decodeStorageKeyPath desfaz isso (inclusive URLs antigas segmento-a-segmento).
+ */
+export function encodeStorageKeyPath(key: string): string {
+  return encodeURIComponent(key)
+}
+
+/** Decodifica a key vinda da URL, tolerando segmentos com escape inválido
+ *  (aceita tanto a codificação integral quanto a antiga, por segmento). */
+export function decodeStorageKeyPath(rawKey: string): string {
+  return rawKey
+    .split('/')
+    .map((segment) => {
+      try {
+        return decodeURIComponent(segment)
+      } catch {
+        return segment
+      }
+    })
+    .join('/')
+}
+
+export class InvalidStoragePathError extends Error {
+  constructor() {
+    super('Caminho de storage inválido.')
+    this.name = 'InvalidStoragePathError'
+  }
+}
+
+async function resolveLocalStoragePath(
+  basePath: string,
+  bucket: string,
+  key: string,
+): Promise<string | null> {
+  const { resolve, sep } = await import('node:path')
+  const base = resolve(process.cwd(), basePath)
+  const full = resolve(base, bucket, key)
+  if (full !== base && !full.startsWith(base + sep)) {
+    return null
+  }
+  return full
+}
+
 async function signHmacSha256(secret: string, message: string): Promise<string> {
   const enc = new TextEncoder()
   const key = await crypto.subtle.importKey(
@@ -51,13 +102,17 @@ export async function createSignedStorageUrl(options: SignedUrlOptions): Promise
   const secret = await getAuthSecret()
   const baseUrl = bindings.APP_URL || 'http://localhost:3000'
   const action = options.action || 'read'
-  const expiresInSeconds = options.expiresInSeconds || 3600 // 1 hora padrão
+  const requestedTtl = Math.floor(options.expiresInSeconds ?? DEFAULT_SIGNED_URL_TTL_SECONDS)
+  const expiresInSeconds = Math.min(
+    Math.max(1, Number.isFinite(requestedTtl) ? requestedTtl : DEFAULT_SIGNED_URL_TTL_SECONDS),
+    MAX_SIGNED_URL_EXPIRES_SECONDS,
+  )
   const expiresAtMs = Date.now() + expiresInSeconds * 1000
 
   const message = JSON.stringify([options.bucket, options.key, action, expiresAtMs])
   const signature = await signHmacSha256(secret, message)
 
-  const publicUrl = `${baseUrl}/api/v1/storage/${options.bucket}/file/${options.key}?action=${action}&expires=${expiresAtMs}&sig=${signature}`
+  const publicUrl = `${baseUrl}/api/v1/storage/${options.bucket}/file/${encodeStorageKeyPath(options.key)}?action=${action}&expires=${expiresAtMs}&sig=${signature}`
 
   return {
     url: publicUrl,
@@ -105,13 +160,25 @@ export async function validateBucketPolicy(
     .get()
 
   if (!bucket) {
-    // Se o bucket não está cadastrado formalmente, adota limites padrão seguros
+    // Bucket não cadastrado: aplica o limite padrão (nunca "sem limite")
+    if (fileSize > DEFAULT_MAX_UPLOAD_BYTES) {
+      const maxMb = Math.round(DEFAULT_MAX_UPLOAD_BYTES / (1024 * 1024))
+      return {
+        allowed: false,
+        error: `Tamanho do arquivo excede o limite padrão de upload (${maxMb}MB). Cadastre o bucket para configurar um limite próprio.`,
+      }
+    }
     return { allowed: true }
   }
 
-  // Validação de Tamanho Máximo
-  if (bucket.maxSizeBytes && fileSize > bucket.maxSizeBytes) {
-    const maxMb = Math.round(bucket.maxSizeBytes / (1024 * 1024))
+  // Validação de Tamanho Máximo (0/null herdam o limite padrão: nunca "sem limite")
+  const maxSizeBytes =
+    bucket.maxSizeBytes && bucket.maxSizeBytes > 0
+      ? bucket.maxSizeBytes
+      : DEFAULT_MAX_UPLOAD_BYTES
+
+  if (fileSize > maxSizeBytes) {
+    const maxMb = Math.round(maxSizeBytes / (1024 * 1024))
     return {
       allowed: false,
       error: `Tamanho do arquivo excede o limite permitido para o bucket "${bucketName}" (${maxMb}MB).`,
@@ -159,7 +226,7 @@ export async function uploadFile(options: {
   const db = await getDb()
   const now = new Date()
 
-  // 1. Armazenar no R2 se disponível
+  // 1. Armazenar no R2 se disponível (streaming direto, sem bufferizar o arquivo)
   if (bindings.STORAGE_BUCKET) {
     await bindings.STORAGE_BUCKET.put(options.key, options.fileData as any, {
       httpMetadata: {
@@ -173,17 +240,25 @@ export async function uploadFile(options: {
   } else {
     // Fallback para disco local em dev
     const { mkdir, writeFile } = await import('node:fs/promises')
-    const { resolve, dirname } = await import('node:path')
+    const { dirname } = await import('node:path')
     const basePath = bindings.LOCAL_STORAGE_PATH || '.local/storage'
-    const fullPath = resolve(process.cwd(), basePath, options.bucket, options.key)
+    const fullPath = await resolveLocalStoragePath(basePath, options.bucket, options.key)
+
+    if (!fullPath) {
+      throw new InvalidStoragePathError()
+    }
 
     await mkdir(dirname(fullPath), { recursive: true })
-    const buffer = Buffer.from(options.fileData as ArrayBuffer)
-    await writeFile(fullPath, buffer)
+    const bytes =
+      options.fileData instanceof ArrayBuffer
+        ? options.fileData
+        : await new Response(options.fileData).arrayBuffer()
+    await writeFile(fullPath, Buffer.from(bytes))
   }
 
   // 2. Gravar metadados na tabela _ek_storage_objects
   const id = nanoid()
+  const isPublic = options.isPublic ?? false
   await db.insert(ekStorageObjects).values({
     id,
     bucket: options.bucket,
@@ -192,13 +267,13 @@ export async function uploadFile(options: {
     size: options.size,
     mimeType: options.mimeType,
     userId: options.userId || null,
-    isPublic: options.isPublic ?? true,
+    isPublic,
     createdAt: now,
     updatedAt: now,
   })
 
   const baseUrl = bindings.APP_URL || 'http://localhost:3000'
-  const publicUrl = `${baseUrl}/api/v1/storage/${options.bucket}/file/${options.key}`
+  const publicUrl = `${baseUrl}/api/v1/storage/${options.bucket}/file/${encodeStorageKeyPath(options.key)}`
 
   return {
     id,
@@ -207,7 +282,7 @@ export async function uploadFile(options: {
     name: options.fileName,
     size: options.size,
     mimeType: options.mimeType,
-    isPublic: options.isPublic ?? true,
+    isPublic,
     url: publicUrl,
     createdAt: now,
   }
@@ -255,9 +330,12 @@ export async function getFile(
   // Fallback local
   try {
     const { readFile, stat } = await import('node:fs/promises')
-    const { resolve } = await import('node:path')
     const basePath = bindings.LOCAL_STORAGE_PATH || '.local/storage'
-    const fullPath = resolve(process.cwd(), basePath, bucket, key)
+    const fullPath = await resolveLocalStoragePath(basePath, bucket, key)
+
+    if (!fullPath) {
+      return null
+    }
 
     const fileStat = await stat(fullPath)
     const buffer = await readFile(fullPath)
@@ -293,10 +371,11 @@ export async function deleteFile(bucket: string, key: string): Promise<boolean> 
   } else {
     try {
       const { unlink } = await import('node:fs/promises')
-      const { resolve } = await import('node:path')
       const basePath = bindings.LOCAL_STORAGE_PATH || '.local/storage'
-      const fullPath = resolve(process.cwd(), basePath, bucket, key)
-      await unlink(fullPath)
+      const fullPath = await resolveLocalStoragePath(basePath, bucket, key)
+      if (fullPath) {
+        await unlink(fullPath)
+      }
     } catch {
       // Arquivo local pode não existir
     }

@@ -785,7 +785,7 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       expect(json.error.code).toBe('FORBIDDEN_FILE')
     })
 
-    it('Regras de bucket: flag isPublic do objeto não concede download anônimo em bucket privado', async () => {
+    it('Regras de bucket: visibilidade do objeto é herdada do bucket (privado)', async () => {
       const boundary = '----WebKitFormBoundaryPublicFlag'
       const body = [
         `--${boundary}`,
@@ -793,6 +793,10 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
         'Content-Type: text/plain',
         '',
         'flag pública em bucket privado',
+        `--${boundary}`,
+        'Content-Disposition: form-data; name="isPublic"',
+        '',
+        'true',
         `--${boundary}--`,
       ].join('\r\n')
 
@@ -806,7 +810,8 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       })
       expect(uploadRes.status).toBe(201)
       const uploadJson: any = await uploadRes.json()
-      expect(uploadJson.data.isPublic).toBe(true)
+      // Cliente pediu isPublic=true, mas o bucket é privado: a regra do bucket prevalece
+      expect(uploadJson.data.isPublic).toBe(false)
 
       const anonRes = await app.request(`/api/v1/storage/${createdBucketName}/file/${uploadJson.data.key}`)
       expect(anonRes.status).toBe(403)
@@ -936,6 +941,142 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       expect(res.status).toBe(403)
       const json: any = await res.json()
       expect(json.error.code).toBe('FORBIDDEN_FILE')
+    })
+
+    it('Signed URL: expiração é limitada a 7 dias', async () => {
+      const res = await app.request(`/api/v1/storage/${createdBucketName}/signed-url`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({ key: uploadedFileKey, expiresInSeconds: 999_999_999 }),
+      })
+      expect(res.status).toBe(200)
+      const json: any = await res.json()
+      const expires = Number(new URL(json.data.url).searchParams.get('expires'))
+      const maxTtlMs = 7 * 24 * 60 * 60 * 1000
+      expect(expires - Date.now()).toBeLessThanOrEqual(maxTtlMs + 5000)
+      expect(expires - Date.now()).toBeGreaterThan(maxTtlMs - 60_000)
+    })
+
+    it('Storage: key com espaços é encodada na URL assinada e decodificada no download', async () => {
+      const boundary = '----WebKitFormBoundarySpaceKey'
+      const body = [
+        `--${boundary}`,
+        'Content-Disposition: form-data; name="path"',
+        '',
+        'pasta com espaço',
+        `--${boundary}`,
+        'Content-Disposition: form-data; name="file"; filename="arquivo teste.txt"',
+        'Content-Type: text/plain',
+        '',
+        'conteúdo com espaço',
+        `--${boundary}--`,
+      ].join('\r\n')
+
+      const uploadRes = await app.request(`/api/v1/storage/${createdBucketName}/upload`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': `multipart/form-data; boundary=${boundary}`,
+          Cookie: adminCookie,
+        },
+        body,
+      })
+      expect(uploadRes.status).toBe(201)
+      const uploadJson: any = await uploadRes.json()
+      expect(uploadJson.data.key).toContain('pasta com espaço/')
+
+      const signedRes = await app.request(`/api/v1/storage/${createdBucketName}/signed-url`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({ key: uploadJson.data.key }),
+      })
+      expect(signedRes.status).toBe(200)
+      const signedJson: any = await signedRes.json()
+
+      const urlObj = new URL(signedJson.data.url)
+      const downloadRes = await app.request(urlObj.pathname + urlObj.search)
+      expect(downloadRes.status).toBe(200)
+      expect(await downloadRes.text()).toBe('conteúdo com espaço')
+    })
+
+    it('Upload: path com segmento ".." é rejeitado com 400', async () => {
+      const boundary = '----WebKitFormBoundaryTraversal'
+      const body = [
+        `--${boundary}`,
+        'Content-Disposition: form-data; name="path"',
+        '',
+        '../../escape',
+        `--${boundary}`,
+        'Content-Disposition: form-data; name="file"; filename="evil.txt"',
+        'Content-Type: text/plain',
+        '',
+        'evil',
+        `--${boundary}--`,
+      ].join('\r\n')
+
+      const res = await app.request('/api/v1/storage/default/upload', {
+        method: 'POST',
+        headers: {
+          'Content-Type': `multipart/form-data; boundary=${boundary}`,
+          Cookie: adminCookie,
+        },
+        body,
+      })
+      expect(res.status).toBe(400)
+      const json: any = await res.json()
+      expect(json.error.code).toBe('INVALID_PATH')
+    })
+
+    it('Upload: segmento "." é normalizado na key', async () => {
+      const boundary = '----WebKitFormBoundaryDotSegment'
+      const body = [
+        `--${boundary}`,
+        'Content-Disposition: form-data; name="path"',
+        '',
+        './pasta/./sub',
+        `--${boundary}`,
+        'Content-Disposition: form-data; name="file"; filename="dot.txt"',
+        'Content-Type: text/plain',
+        '',
+        'dot',
+        `--${boundary}--`,
+      ].join('\r\n')
+
+      const res = await app.request('/api/v1/storage/default/upload', {
+        method: 'POST',
+        headers: {
+          'Content-Type': `multipart/form-data; boundary=${boundary}`,
+          Cookie: adminCookie,
+        },
+        body,
+      })
+      expect(res.status).toBe(201)
+      const json: any = await res.json()
+      expect(json.data.key.startsWith('pasta/sub/')).toBe(true)
+    })
+
+    it('Upload: bucket não registrado aplica o limite padrão de 10MB', async () => {
+      const boundary = '----WebKitFormBoundaryTooBig'
+      const bigContent = 'x'.repeat(11 * 1024 * 1024)
+      const body = [
+        `--${boundary}`,
+        'Content-Disposition: form-data; name="file"; filename="big.txt"',
+        'Content-Type: text/plain',
+        '',
+        bigContent,
+        `--${boundary}--`,
+      ].join('\r\n')
+
+      const res = await app.request('/api/v1/storage/default/upload', {
+        method: 'POST',
+        headers: {
+          'Content-Type': `multipart/form-data; boundary=${boundary}`,
+          Cookie: adminCookie,
+        },
+        body,
+      })
+      expect(res.status).toBe(403)
+      const json: any = await res.json()
+      expect(json.error.code).toBe('POLICY_VIOLATION')
     })
 
     it('GET com Range header retorna HTTP 206 Partial Content e Content-Range', async () => {
