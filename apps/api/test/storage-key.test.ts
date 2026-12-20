@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { eq } from 'drizzle-orm'
-import { decodeStorageKeyPath, encodeStorageKeyPath, r2ObjectKey } from '../src/server/storage/r2'
+import { decodeStorageKeyPath, encodeStorageKeyPath, r2ObjectKey, buildContentDisposition } from '../src/server/storage/r2'
 import { getDb } from '../src/server/db'
 import { ekStorageObjects } from '../src/server/db/schema'
 
@@ -36,6 +36,19 @@ describe('Storage key encoding', () => {
   it('prefixa a chave do R2 com o bucket', () => {
     expect(r2ObjectKey('bucket-a', 'docs/a.txt')).toBe('bucket-a/docs/a.txt')
     expect(r2ObjectKey('bucket-a', 'x')).not.toBe(r2ObjectKey('bucket-b', 'x'))
+  })
+
+  it('força download com nome de arquivo sanitizado', () => {
+    const value = buildContentDisposition('relatório "final".html')
+    expect(value.startsWith('attachment;')).toBe(true)
+    expect(value).not.toContain('"final"')
+    expect(value).toContain("filename*=UTF-8''")
+    expect(value).toContain(encodeURIComponent('relatório "final".html'))
+
+    // Nenhum CR/LF pode chegar ao header (header injection)
+    const injected = buildContentDisposition('a\r\nX-Evil: 1')
+    expect(injected).not.toMatch(/[\r\n]/)
+    expect(buildContentDisposition('')).toContain('filename="download"')
   })
 
   it('permite a mesma key em buckets diferentes, mas não duplicada no mesmo bucket', async () => {

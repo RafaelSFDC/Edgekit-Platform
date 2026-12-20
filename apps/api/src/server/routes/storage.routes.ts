@@ -1,4 +1,4 @@
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import { eq, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { AppEnv } from '../types'
@@ -14,6 +14,8 @@ import {
   decodeStorageKeyPath,
   InvalidStoragePathError,
   MAX_SIGNED_URL_EXPIRES_SECONDS,
+  DEFAULT_MAX_UPLOAD_BYTES,
+  buildContentDisposition,
 } from '../storage/r2'
 import {
   canCreateObject,
@@ -29,14 +31,35 @@ import { publicErrorMessage } from '../errors'
 
 export const storageRoutes = new Hono<AppEnv>()
 
-async function loadBucketConfig(bucketName: string): Promise<BucketConfig> {
+async function loadBucketConfig(
+  bucketName: string,
+): Promise<BucketConfig & { maxSizeBytes: number }> {
   const db = await getDb()
   const bucket = await db
     .select()
     .from(ekStorageBuckets)
     .where(eq(ekStorageBuckets.name, bucketName))
     .get()
-  return resolveBucketConfig(bucket)
+  return {
+    ...resolveBucketConfig(bucket),
+    maxSizeBytes:
+      bucket?.maxSizeBytes && bucket.maxSizeBytes > 0
+        ? bucket.maxSizeBytes
+        : DEFAULT_MAX_UPLOAD_BYTES,
+  }
+}
+
+function payloadTooLarge(c: Context<AppEnv>, maxSizeBytes: number) {
+  return c.json(
+    {
+      success: false,
+      error: {
+        code: 'PAYLOAD_TOO_LARGE',
+        message: `Upload excede o limite do bucket (${Math.round(maxSizeBytes / (1024 * 1024))}MB).`,
+      },
+    },
+    413,
+  )
 }
 
 async function loadObjectMetadata(bucket: string, key: string) {
@@ -248,8 +271,53 @@ storageRoutes.post('/:bucket/upload', requireAuth(), async (c) => {
   const admin = c.get('admin')
 
   try {
-    const formData = await c.req.parseBody()
-    const file = formData['file']
+    // Regras de escrita do bucket antes de consumir o corpo
+    const config = await loadBucketConfig(bucket)
+    if (!canCreateObject(config, getRequestCaller(c))) {
+      return forbiddenBucket(c, 'write')
+    }
+
+    // Guarda de tamanho antes do parse: Content-Length é só um atalho (pode faltar
+    // ou mentir), então o corpo é lido com contagem real e no máximo maxBodyBytes.
+    const MULTIPART_OVERHEAD_SLACK = 1024 * 1024
+    const maxBodyBytes = config.maxSizeBytes + MULTIPART_OVERHEAD_SLACK
+
+    const declaredLength = Number(c.req.header('content-length'))
+    if (Number.isFinite(declaredLength) && declaredLength > maxBodyBytes) {
+      return payloadTooLarge(c, config.maxSizeBytes)
+    }
+
+    const contentType = c.req.header('content-type') || ''
+    const bodyStream = c.req.raw.body
+    if (!bodyStream) {
+      return c.json({ success: false, error: { message: 'Corpo da requisição ausente.' } }, 400)
+    }
+
+    const reader = bodyStream.getReader()
+    const chunks: Uint8Array[] = []
+    let received = 0
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      received += value.byteLength
+      if (received > maxBodyBytes) {
+        await reader.cancel().catch(() => {})
+        return payloadTooLarge(c, config.maxSizeBytes)
+      }
+      chunks.push(value)
+    }
+
+    const buffered = new Uint8Array(received)
+    let offset = 0
+    for (const chunk of chunks) {
+      buffered.set(chunk, offset)
+      offset += chunk.byteLength
+    }
+
+    const formData = await new Response(buffered, {
+      headers: { 'content-type': contentType },
+    }).formData()
+    const file = formData.get('file') as File | null
 
     if (!file || !(file instanceof File)) {
       return c.json(
@@ -260,12 +328,6 @@ storageRoutes.post('/:bucket/upload', requireAuth(), async (c) => {
 
     const mimeType = file.type || 'application/octet-stream'
 
-    // Regras de escrita do bucket
-    const config = await loadBucketConfig(bucket)
-    if (!canCreateObject(config, getRequestCaller(c))) {
-      return forbiddenBucket(c, 'write')
-    }
-
     // Validação de Política do Bucket (tamanho máximo e MIME types permitidos)
     const policyCheck = await validateBucketPolicy(bucket, file.size, mimeType)
     if (!policyCheck.allowed) {
@@ -275,7 +337,7 @@ storageRoutes.post('/:bucket/upload', requireAuth(), async (c) => {
       )
     }
 
-    const pathPrefix = (formData['path'] as string) || ''
+    const pathPrefix = (formData.get('path') as string) || ''
     const prefixSegments = pathPrefix
       .replace(/\\/g, '/')
       .split('/')
@@ -393,6 +455,9 @@ storageRoutes.get('/:bucket/file/*', async (c) => {
   const headers: Record<string, string> = {
     'Content-Type': result.mimeType,
     'Accept-Ranges': 'bytes',
+    // Nunca renderiza o arquivo inline: evita XSS armazenado via HTML/SVG enviado ao bucket.
+    'Content-Disposition': buildContentDisposition(objectMeta.name || key.split('/').pop() || 'download'),
+    'X-Content-Type-Options': 'nosniff',
     'Cache-Control':
       config.readRule === 'public' ? 'public, max-age=31536000, immutable' : 'private, no-cache',
   }

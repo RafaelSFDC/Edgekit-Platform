@@ -841,6 +841,59 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       uploadedFileKey = json.data.key
     })
 
+    it('Upload acima do limite do bucket é recusado com 413 antes de bufferizar', async () => {
+      const createBucket = await app.request('/api/v1/storage/buckets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({ name: 'tiny-upload-bucket', maxSizeBytes: 1000 }),
+      })
+      expect(createBucket.status).toBe(201)
+
+      const boundary = '----TinyBoundary'
+      const bigContent = 'A'.repeat(1024 * 1024 + 2048)
+      const body = [
+        `--${boundary}`,
+        'Content-Disposition: form-data; name="file"; filename="big.txt"',
+        'Content-Type: text/plain',
+        '',
+        bigContent,
+        `--${boundary}--`,
+      ].join('\r\n')
+
+      const res = await app.request('/api/v1/storage/tiny-upload-bucket/upload', {
+        method: 'POST',
+        headers: {
+          'Content-Type': `multipart/form-data; boundary=${boundary}`,
+          Cookie: adminCookie,
+        },
+        body,
+      })
+      expect(res.status).toBe(413)
+      expect((await res.json() as any).error.code).toBe('PAYLOAD_TOO_LARGE')
+
+      // Corpo dentro da margem do guard, mas arquivo acima do limite do bucket: barrado na policy exata
+      const middleBoundary = '----TinyMiddle'
+      const middleBody = [
+        `--${middleBoundary}`,
+        'Content-Disposition: form-data; name="file"; filename="middle.txt"',
+        'Content-Type: text/plain',
+        '',
+        'B'.repeat(500 * 1024),
+        `--${middleBoundary}--`,
+      ].join('\r\n')
+
+      const middleRes = await app.request('/api/v1/storage/tiny-upload-bucket/upload', {
+        method: 'POST',
+        headers: {
+          'Content-Type': `multipart/form-data; boundary=${middleBoundary}`,
+          Cookie: adminCookie,
+        },
+        body: middleBody,
+      })
+      expect(middleRes.status).toBe(403)
+      expect((await middleRes.json() as any).error.code).toBe('POLICY_VIOLATION')
+    })
+
     it('POST /api/v1/storage/:bucket/upload rejeita arquivo que viola política de MIME type (HTTP 403)', async () => {
       const boundary = '----WebKitFormBoundary7MA4YWxkTrZu0gW'
       const body = [
@@ -1178,9 +1231,9 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
         },
         body,
       })
-      expect(res.status).toBe(403)
+      expect(res.status).toBe(413)
       const json: any = await res.json()
-      expect(json.error.code).toBe('POLICY_VIOLATION')
+      expect(json.error.code).toBe('PAYLOAD_TOO_LARGE')
     })
 
     it('GET com Range header retorna HTTP 206 Partial Content e Content-Range', async () => {
