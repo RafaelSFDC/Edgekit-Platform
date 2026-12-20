@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { getDb } from '../db'
 import { ekWebhooks } from '../db/schema'
+import { timingSafeEqualString } from '../auth/timing'
 
 export interface WebhookPayload<T = any> {
   id: string
@@ -40,7 +41,7 @@ export async function verifyWebhookSignature(
     ? expectedSignature.slice(7)
     : expectedSignature
   const computed = await computeWebhookSignature(secret, payload)
-  return computed === cleanSig
+  return timingSafeEqualString(computed, cleanSig)
 }
 
 /**

@@ -4,6 +4,7 @@ import { getDb } from '../db'
 import { ekStorageObjects, ekStorageBuckets } from '../db/schema'
 import { getBindings } from '../env'
 import { getAuthSecret } from '../auth/secrets'
+import { timingSafeEqualString } from '../auth/timing'
 
 export interface StorageObjectMetadata {
   id: string
@@ -85,7 +86,7 @@ export async function verifySignedStorageUrl(
   const message = JSON.stringify([bucket, key, action, expiresMs])
   const expectedSig = await signHmacSha256(secret, message)
 
-  return signature === expectedSig
+  return timingSafeEqualString(signature, expectedSig)
 }
 
 /**

@@ -17,6 +17,7 @@ import {
 } from '../../auth/admin-auth'
 import { ensureDefaultKeys, validateApiKey } from '../../auth/keys'
 import { isLocalhostOrigin } from '../../auth/security'
+import { timingSafeEqualString } from '../../auth/timing'
 import { AdminSetupSchema, AdminLoginSchema } from '../../schemas'
 import { invalidateTableColumnsCache } from '../db.routes'
 
@@ -94,7 +95,7 @@ authRoutes.post('/setup', async (c) => {
 
   // Se SETUP_TOKEN estiver definido nas variáveis de ambiente, exige sua validação estrita
   if (bindings.SETUP_TOKEN && bindings.SETUP_TOKEN.trim()) {
-    if (!setupToken || setupToken.trim() !== bindings.SETUP_TOKEN.trim()) {
+    if (!setupToken || !timingSafeEqualString(setupToken.trim(), bindings.SETUP_TOKEN.trim())) {
       return c.json(
         {
           success: false,

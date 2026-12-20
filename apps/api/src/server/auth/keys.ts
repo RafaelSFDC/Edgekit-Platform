@@ -4,6 +4,7 @@ import type { AppDatabase } from '../db'
 import { ekApiKeys } from '../db/schema'
 import { getBindings } from '../env'
 import { hashToken } from './admin-auth'
+import { timingSafeEqualString } from './timing'
 
 export interface ValidatedApiKey {
   id: string
@@ -131,7 +132,7 @@ export async function validateApiKey(
   // Checagem rápida de env vars
   const envServiceKey =
     bindings.EDGEKIT_SERVICE_ROLE_KEY || bindings.EDGEKIT_APP_SECRET
-  if (envServiceKey && cleanKey === envServiceKey) {
+  if (envServiceKey && timingSafeEqualString(cleanKey, envServiceKey)) {
     return {
       id: 'env_service_role',
       name: 'Environment Service Role Key',
@@ -141,7 +142,7 @@ export async function validateApiKey(
   }
 
   const envAnonKey = bindings.EDGEKIT_ANON_KEY
-  if (envAnonKey && cleanKey === envAnonKey) {
+  if (envAnonKey && timingSafeEqualString(cleanKey, envAnonKey)) {
     return {
       id: 'env_anon',
       name: 'Environment Anon Key',

@@ -2008,6 +2008,14 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       expect(json.error.code).toBe('FORBIDDEN')
     })
 
+    it('CORS: não reflete origem arbitrária quando não há allowlist configurada', async () => {
+      const res = await app.request('/api/v1/health', {
+        headers: { Origin: 'https://attacker.example' },
+      })
+      expect(res.status).toBe(200)
+      expect(res.headers.get('access-control-allow-origin')).not.toBe('https://attacker.example')
+    })
+
     it('Validação Estrita de Schemas (Zod): Rejeita payloads malformados com HTTP 400', async () => {
       // 1. Login com e-mail inválido
       const badLoginRes = await app.request('/api/v1/admin/login', {

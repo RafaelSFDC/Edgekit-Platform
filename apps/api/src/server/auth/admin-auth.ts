@@ -3,6 +3,7 @@ import { nanoid } from 'nanoid'
 import type { AppDatabase } from '../db'
 import { ekAdmins, ekAdminSessions, type ekAdmins as ekAdminsTable } from '../db/schema'
 import type { AdminUser } from '../types'
+import { timingSafeEqualString } from './timing'
 
 export type AdminRow = typeof ekAdminsTable.$inferSelect
 
@@ -95,7 +96,7 @@ export async function verifyPassword(password: string, storedHash: string): Prom
     )
 
     const derivedHashHex = bufferToHex(derivedBits)
-    return derivedHashHex === expectedHashHex
+    return timingSafeEqualString(derivedHashHex, expectedHashHex)
   } catch {
     return false
   }

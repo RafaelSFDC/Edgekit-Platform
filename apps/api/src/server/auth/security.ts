@@ -1,6 +1,7 @@
 import type { Context } from 'hono'
 import type { AppEnv } from '../types'
 import { getDb } from '../db'
+import { getBindings } from '../env'
 import { ekSettings } from '../db/schema'
 
 export interface SecurityConfig {
@@ -17,6 +18,74 @@ const LOCAL_ORIGIN_REGEX = /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+
 export function isLocalhostOrigin(origin: string): boolean {
   if (!origin) return false
   return LOCAL_ORIGIN_REGEX.test(origin.trim())
+}
+
+/** Normaliza uma origem (scheme://host:port) descartando paths e barras finais. */
+export function normalizeOrigin(origin: string): string | null {
+  try {
+    return new URL(origin.trim()).origin
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Allowlist de origens com comparação exata: 'https://app.exemplo.com' NÃO autoriza
+ * 'https://app.exemplo.com.atacante.net'. Use '*' apenas de forma explícita.
+ */
+export function isOriginAllowed(origin: string, allowedOrigins: string[]): boolean {
+  const normalized = normalizeOrigin(origin)
+  if (!normalized) return false
+
+  return allowedOrigins.some((allowed) => {
+    const entry = String(allowed).trim()
+    if (!entry) return false
+    if (entry === '*') return true
+    return normalizeOrigin(entry) === normalized
+  })
+}
+
+function ipv4ToInt(ip: string): number | null {
+  const parts = ip.split('.')
+  if (parts.length !== 4) return null
+  let value = 0
+  for (const part of parts) {
+    const octet = Number(part)
+    if (!Number.isInteger(octet) || octet < 0 || octet > 255) return null
+    value = (value << 8) + octet
+  }
+  return value >>> 0
+}
+
+function isIpv4InCidr(ip: string, cidr: string): boolean {
+  const [range, bitsRaw] = cidr.split('/')
+  if (!bitsRaw || !/^\d+$/.test(bitsRaw)) return false
+  const bits = Number(bitsRaw)
+  const ipInt = ipv4ToInt(ip)
+  const rangeInt = ipv4ToInt(range)
+
+  if (ipInt === null || rangeInt === null || !Number.isInteger(bits) || bits < 0 || bits > 32) {
+    return false
+  }
+  if (bits === 0) return true
+
+  const mask = (0xffffffff << (32 - bits)) >>> 0
+  return (ipInt & mask) === (rangeInt & mask)
+}
+
+/**
+ * Allowlist de IPs com comparação exata ou CIDR IPv4 explícito (ex: 10.0.0.0/8).
+ * Prefixos parciais ('10.0.0.1' autorizando '10.0.0.10') são rejeitados.
+ */
+export function isIpAllowed(clientIp: string, allowedIps: string[]): boolean {
+  const ip = clientIp.trim()
+  return allowedIps.some((entry) => {
+    const allowed = String(entry).trim()
+    if (!allowed) return false
+    if (allowed === '*') return true
+    if (allowed.includes('/')) return isIpv4InCidr(ip, allowed)
+    return allowed === ip
+  })
 }
 
 export function getClientIp(c: Context<AppEnv>): string {
@@ -90,11 +159,10 @@ export async function checkIpAccess(c: Context<AppEnv>): Promise<{ allowed: bool
     return { allowed: true }
   }
 
-  // Verifica se o IP está na whitelist ou se é loopback local
+  // Verifica se o IP está na whitelist (match exato ou CIDR) ou se é loopback local
   const isAllowed =
     isLoopbackIp(clientIp) ||
-    config.allowedIps.includes(clientIp) ||
-    config.allowedIps.some((allowed) => allowed === '*' || clientIp.startsWith(allowed))
+    isIpAllowed(clientIp, config.allowedIps)
 
   if (!isAllowed) {
     return {
@@ -109,6 +177,16 @@ export async function checkIpAccess(c: Context<AppEnv>): Promise<{ allowed: bool
 export async function resolveCorsOrigin(origin: string, c: Context<AppEnv>): Promise<string | null> {
   if (!origin) return '*'
 
+  const normalizedOrigin = normalizeOrigin(origin)
+  if (!normalizedOrigin) return null
+
+  // Requisições same-origin são sempre permitidas
+  try {
+    if (new URL(c.req.url).origin === normalizedOrigin) return origin
+  } catch {
+    // URL inválida: segue para a allowlist
+  }
+
   const config = await getSecurityConfig()
   const clientIp = getClientIp(c)
 
@@ -122,30 +200,28 @@ export async function resolveCorsOrigin(origin: string, c: Context<AppEnv>): Pro
     }
   }
 
-  // Origens confiáveis básicas
+  // Origens confiáveis básicas (dev local + URL pública da própria instância)
+  const bindings = await getBindings()
   const defaultOrigins = [
     'http://localhost:3000',
     'http://127.0.0.1:3000',
     'http://localhost:5173',
     'http://127.0.0.1:5173',
-  ]
+    bindings.APP_URL,
+  ].filter((value): value is string => Boolean(value))
 
-  if (defaultOrigins.includes(origin) || (isLocalOrigin && isLoopbackIp(clientIp))) {
+  if (
+    isOriginAllowed(origin, defaultOrigins) ||
+    (isLocalOrigin && isLoopbackIp(clientIp))
+  ) {
     return origin
   }
 
-  // Verifica na lista de origens configuradas pelo usuário
+  // Lista de origens configurada pelo operador (comparação exata, '*' explícito)
   if (config.allowedOrigins && config.allowedOrigins.length > 0) {
-    if (
-      config.allowedOrigins.includes('*') ||
-      config.allowedOrigins.includes(origin) ||
-      config.allowedOrigins.some((allowed) => origin.startsWith(allowed))
-    ) {
-      return origin
-    }
-    return null
+    return isOriginAllowed(origin, config.allowedOrigins) ? origin : null
   }
 
-  // Se nenhuma restrição de origem personalizada foi cadastrada, reflete a origem para flexibilidade de desenvolvimento
-  return origin
+  // Sem allowlist configurada: fechado por padrão (não reflete origens arbitrárias)
+  return null
 }

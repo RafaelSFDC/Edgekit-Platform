@@ -5,7 +5,7 @@ import { getDatabaseRuntime } from '../db'
 import { getSessionFromHeaders } from './index'
 import { validateApiKey } from './keys'
 import { ADMIN_COOKIE_NAME, HOST_ADMIN_COOKIE_NAME, validateAdminSession } from './admin-auth'
-import { getSecurityConfig, isLocalhostOrigin } from './security'
+import { getSecurityConfig, isLocalhostOrigin, isOriginAllowed } from './security'
 
 export function authContextMiddleware(): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
@@ -52,10 +52,7 @@ export function authContextMiddleware(): MiddlewareHandler<AppEnv> {
           if (originHeader) {
             const isLocalOrigin = isLocalhostOrigin(originHeader)
             const config = await getSecurityConfig()
-            const isExplicitlyAllowed =
-              Boolean(config.allowedOrigins &&
-              (config.allowedOrigins.includes(originHeader) ||
-                config.allowedOrigins.some((allowed) => allowed !== '*' && originHeader.startsWith(allowed))))
+            const isExplicitlyAllowed = isOriginAllowed(originHeader, config.allowedOrigins || [])
 
             if (!isLocalOrigin && !isExplicitlyAllowed) {
               return c.json(
