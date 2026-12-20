@@ -92,9 +92,10 @@ O endpoint `/api/v1/db/:table` fornece uma interface REST fluente e segura para 
 | **`like`** | `?title=like:%tecnologia%` | `WHERE title LIKE '%tecnologia%'` |
 
 ### 4.2. Paginação e Ordenação
-* `?limit=20&offset=40`: Paginação clássica com totalizadores.
+* `?limit=20&offset=40`: Paginação clássica com totalizadores (máximo de 500 linhas por página).
 * `?order=created_at.desc`: Ordenação por qualquer coluna indexada.
 * `?select=id,title,price`: Projeção de colunas específicas.
+* **Limites de abuso:** máximo de 100 registros por inserção em array, 100 operações por lote, 50 filtros/20 expansões/10 ordenações por consulta estruturada e 300 requisições por minuto por identidade na Data API.
 
 ---
 

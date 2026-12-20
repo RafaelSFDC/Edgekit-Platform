@@ -73,6 +73,9 @@ export function rateLimit(options: RateLimitOptions): MiddlewareHandler<AppEnv> 
             count: sql`CASE WHEN ${ekRateLimits.windowStart} = ${windowStart} THEN ${ekRateLimits.count} + 1 ELSE 1 END`,
             windowStart: sql`${windowStart}`,
           },
+          // Depois do primeiro 429 a linha para de ser escrita: tráfego bloqueado
+          // não deve consumir o recurso escasso (writes do D1).
+          where: sql`${ekRateLimits.windowStart} <> ${windowStart} OR ${ekRateLimits.count} <= ${options.limit}`,
         })
         .returning({ count: ekRateLimits.count })
 

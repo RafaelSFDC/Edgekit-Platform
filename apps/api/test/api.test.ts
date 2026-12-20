@@ -396,6 +396,17 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       expect(Array.isArray(result.data)).toBe(true)
     })
 
+    it('Data API recusa inserção de mais de 100 registros de uma vez', async () => {
+      const records = Array.from({ length: 101 }, (_, i) => ({ id: `bulk-${i}`, title: `t${i}` }))
+      const res = await app.request('/api/v1/db/articles', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify(records),
+      })
+      expect(res.status).toBe(400)
+      expect((await res.json() as any).error.code).toBe('TOO_MANY_RECORDS')
+    })
+
     it('Admin API recusa regra custom_sql em texto livre e JSON declarativo inválido', async () => {
       const rawRes = await app.request('/api/v1/admin/tables/articles/policy', {
         method: 'PUT',

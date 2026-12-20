@@ -27,8 +27,8 @@ export const CreateApiKeySchema = z.object({
 export type CreateApiKeyInput = z.infer<typeof CreateApiKeySchema>
 
 export const StructuredQuerySchema = z.object({
-  select: z.union([z.string(), z.array(z.string())]).optional(),
-  columns: z.union([z.string(), z.array(z.string())]).optional(),
+  select: z.union([z.string(), z.array(z.string()).max(100)]).optional(),
+  columns: z.union([z.string(), z.array(z.string()).max(100)]).optional(),
   where: z
     .array(
       z.object({
@@ -56,11 +56,20 @@ export const StructuredQuerySchema = z.object({
             'not',
           ])
           .default('eq'),
-        value: z.any().optional(),
+        value: z
+          .union([
+            z.string(),
+            z.number(),
+            z.boolean(),
+            z.null(),
+            z.array(z.union([z.string(), z.number(), z.boolean(), z.null()])).max(500),
+          ])
+          .optional(),
       }),
     )
+    .max(50)
     .optional(),
-  expand: z.union([z.string(), z.array(z.string())]).optional(),
+  expand: z.union([z.string(), z.array(z.string()).max(20)]).optional(),
   orderBy: z
     .array(
       z.object({
@@ -68,6 +77,7 @@ export const StructuredQuerySchema = z.object({
         direction: z.enum(['asc', 'desc']).optional(),
       }),
     )
+    .max(10)
     .optional(),
   limit: z.number().int().min(1).max(500).optional(),
   offset: z.number().int().min(0).optional(),
@@ -86,7 +96,8 @@ export const BatchMutationItemSchema = z.object({
 export const BatchMutationsSchema = z.object({
   operations: z
     .array(BatchMutationItemSchema)
-    .min(1, 'Informe pelo menos uma operação na lista de lote.'),
+    .min(1, 'Informe pelo menos uma operação na lista de lote.')
+    .max(100, 'O lote aceita no máximo 100 operações.'),
 })
 
 export type BatchMutationsInput = z.infer<typeof BatchMutationsSchema>

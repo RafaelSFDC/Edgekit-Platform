@@ -747,13 +747,17 @@ dbRoutes.post('/:table/query', async (c) => {
         whereConditions.push(sql`${colIdentifier} BETWEEN ${bMin} AND ${bMax}`)
         break
       }
-      case 'contains':
-        whereConditions.push(sql`${colIdentifier} LIKE ${`%${val}%`}`)
+      case 'contains': {
+        const cVal = Array.isArray(val) ? val.join(',') : String(val ?? '')
+        whereConditions.push(sql`${colIdentifier} LIKE ${`%${cVal}%`}`)
         break
+      }
       case 'containedby':
-      case 'contained_by':
-        whereConditions.push(sql`${colIdentifier} LIKE ${`%${val}%`}`)
+      case 'contained_by': {
+        const cVal = Array.isArray(val) ? val.join(',') : String(val ?? '')
+        whereConditions.push(sql`${colIdentifier} LIKE ${`%${cVal}%`}`)
         break
+      }
       case 'overlaps': {
         const oItems = Array.isArray(val) ? val : String(val).split(',').map((s) => s.trim()).filter(Boolean)
         if (oItems.length > 0) {
@@ -1059,19 +1063,33 @@ dbRoutes.post('/batch', async (c) => {
 dbRoutes.post('/:table', async (c) => {
   const table = c.req.param('table')
   sanitizeIdentifier(table)
+
+  const body = await c.req.json().catch(() => ({}))
+  const records = Array.isArray(body) ? body : [body]
+
+  if (records.length > 100) {
+    return c.json(
+      {
+        success: false,
+        error: {
+          code: 'TOO_MANY_RECORDS',
+          message: 'A inserção aceita no máximo 100 registros por requisição.',
+        },
+      },
+      400,
+    )
+  }
+
+  if (records.length === 0 || !records[0] || typeof records[0] !== 'object') {
+    return c.json({ success: false, error: { message: 'Nenhum registro para inserir.' } }, 400)
+  }
+
   const runtime = await getDatabaseRuntime()
   const db = runtime.db
   const validCols = await getTableColumns(db, table)
 
   try {
     const access = await resolveTableAccessWithEngine(db, table, c, 'insert')
-
-    const body = await c.req.json().catch(() => ({}))
-    const records = Array.isArray(body) ? body : [body]
-
-    if (records.length === 0 || !records[0] || typeof records[0] !== 'object') {
-      return c.json({ success: false, error: { message: 'Nenhum registro para inserir.' } }, 400)
-    }
 
     const queries: SQL[] = []
     const preparedRecords: any[] = []
