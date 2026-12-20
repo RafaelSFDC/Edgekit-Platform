@@ -7,22 +7,38 @@ import { getBindings } from '../env'
 import { ensureDefaultKeys } from './keys'
 import { getAuthSecret } from './secrets'
 
-let cachedAuth: any = undefined
+// A instância do Better Auth fica presa ao db (e à sessão D1) que recebeu no adapter.
+// Em produção o db é por request, então o cache também é: WeakMap evita reutilizar
+// uma sessão antiga entre requests e libera as instâncias antigas automaticamente.
+const authCache = new WeakMap<object, any>()
+let defaultKeysPromise: Promise<void> | null = null
+
+function ensureDefaultKeysOnce(db: Parameters<typeof ensureDefaultKeys>[0]) {
+  if (!defaultKeysPromise) {
+    defaultKeysPromise = ensureDefaultKeys(db).catch((error) => {
+      defaultKeysPromise = null
+      throw error
+    })
+  }
+  return defaultKeysPromise
+}
 
 export async function getAuth() {
+  const runtime = await getDatabaseRuntime()
+
+  const cachedAuth = authCache.get(runtime.db as object)
   if (cachedAuth) {
     return cachedAuth
   }
 
-  const runtime = await getDatabaseRuntime()
   const bindings = await getBindings()
   const baseUrl = bindings.APP_URL || 'http://localhost:3000'
   const secret = await getAuthSecret()
 
-  // Garante as chaves de API essenciais no banco de forma segura
-  await ensureDefaultKeys(runtime.db)
+  // Garante as chaves de API essenciais no banco de forma segura (uma vez por isolate)
+  await ensureDefaultKeysOnce(runtime.db)
 
-  cachedAuth = betterAuth({
+  const auth = betterAuth({
     secret,
     baseURL: baseUrl,
     basePath: '/api/v1/auth',
@@ -88,7 +104,9 @@ export async function getAuth() {
     ],
   })
 
-  return cachedAuth
+  authCache.set(runtime.db as object, auth)
+
+  return auth
 }
 
 export async function getSessionFromHeaders(headers: HeadersInit) {

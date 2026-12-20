@@ -20,8 +20,9 @@ let sqliteDb: AppDatabase | undefined
 let sqliteDatabasePath: string | undefined
 let sqliteConnection: Database.Database | undefined
 
-let d1DbInstance: AppDatabase | undefined
-let d1DatabaseBinding: unknown | undefined
+// Cache do drizzle por wrapper D1 (sessão do request). WeakMap mantém a instância
+// estável mesmo com requests concorrentes, sem prender sessões antigas na memória.
+const d1DrizzleCache = new WeakMap<object, AppDatabase>()
 
 export type DatabaseRuntime =
   | {
@@ -249,12 +250,12 @@ export async function getDatabaseRuntime(): Promise<DatabaseRuntime> {
     const session = getD1Session()
     const d1Binding: unknown = coalesceD1((session?.db ?? bindings.DB) as any)
 
-    if (!d1DbInstance || d1DatabaseBinding !== d1Binding) {
-      d1DbInstance = drizzleD1(d1Binding as any, { schema })
-      d1DatabaseBinding = d1Binding
+    let db = d1DrizzleCache.get(d1Binding as object)
+    if (!db) {
+      db = drizzleD1(d1Binding as any, { schema })
+      d1DrizzleCache.set(d1Binding as object, db)
     }
 
-    const db = d1DbInstance
     await ensureD1Ready(bindings.DB)
 
     return {
