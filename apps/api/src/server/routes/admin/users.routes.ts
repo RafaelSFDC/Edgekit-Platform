@@ -9,6 +9,15 @@ import { publicErrorMessage } from '../../errors'
 
 export const usersRoutes = new Hono<AppEnv>()
 
+// Funções válidas para usuários finais do app (não confundir com os papéis da
+// equipe da plataforma em _ek_admins).
+const APP_USER_ROLES = ['user', 'admin'] as const
+type AppUserRole = (typeof APP_USER_ROLES)[number]
+
+function isAppUserRole(value: unknown): value is AppUserRole {
+  return typeof value === 'string' && (APP_USER_ROLES as readonly string[]).includes(value)
+}
+
 // =========================================================================
 // 1. GESTÃO DE USUÁRIOS FINAIS DO APP (Tabela `users`)
 // =========================================================================
@@ -21,8 +30,23 @@ usersRoutes.post('/users', requireAdminRole('developer'), async (c) => {
     return c.json({ success: false, error: { message: 'Nome, e-mail e senha são obrigatórios.' } }, 400)
   }
 
+  const requestedRole = role ?? 'user'
+  if (!isAppUserRole(requestedRole)) {
+    return c.json(
+      {
+        success: false,
+        error: { code: 'INVALID_ROLE', message: `Função inválida. Use uma de: ${APP_USER_ROLES.join(', ')}.` },
+      },
+      400,
+    )
+  }
+
+  // Better Auth normaliza o e-mail para minúsculas ao cadastrar; usar a mesma
+  // forma evita UPDATE que não encontra a linha recém-criada.
+  const normalizedEmail = email.trim().toLowerCase()
+
   const db = await getDb()
-  const existing = await db.select().from(users).where(eq(users.email, email.trim().toLowerCase())).get()
+  const existing = await db.select().from(users).where(eq(users.email, normalizedEmail)).get()
   if (existing) {
     return c.json({ success: false, error: { message: 'Já existe um usuário cadastrado com este e-mail.' } }, 400)
   }
@@ -31,19 +55,16 @@ usersRoutes.post('/users', requireAdminRole('developer'), async (c) => {
     const { getAuth } = await import('../../auth')
     const auth = await getAuth()
     const userRes = await auth.api.signUpEmail({
-      body: { name, email, password },
+      body: { name, email: normalizedEmail, password },
     })
 
-    const assignedRole = role || 'user'
-    if (assignedRole !== 'user') {
-      await db.update(users).set({ role: assignedRole }).where(eq(users.email, email))
-    }
+    await db.update(users).set({ role: requestedRole }).where(eq(users.email, normalizedEmail))
 
     return c.json(
       {
         success: true,
         message: 'Usuário final da aplicação criado com sucesso!',
-        data: { ...userRes.user, role: assignedRole },
+        data: { ...userRes.user, role: requestedRole },
       },
       201,
     )
@@ -55,8 +76,23 @@ usersRoutes.post('/users', requireAdminRole('developer'), async (c) => {
 usersRoutes.patch('/users/:id/role', requireAdminRole('developer'), async (c) => {
   const id = c.req.param('id')
   const body = await c.req.json().catch(() => ({}))
-  const role = body.role || 'user'
+  const role = body.role
+
+  if (!isAppUserRole(role)) {
+    return c.json(
+      {
+        success: false,
+        error: { code: 'INVALID_ROLE', message: `Função inválida. Use uma de: ${APP_USER_ROLES.join(', ')}.` },
+      },
+      400,
+    )
+  }
+
   const db = await getDb()
+  const target = await db.select().from(users).where(eq(users.id, id)).get()
+  if (!target) {
+    return c.json({ success: false, error: { code: 'USER_NOT_FOUND', message: 'Usuário não encontrado.' } }, 404)
+  }
 
   await db.update(users).set({ role, updatedAt: new Date() }).where(eq(users.id, id))
   return c.json({ success: true, message: `Função do usuário atualizada para ${role}.` })

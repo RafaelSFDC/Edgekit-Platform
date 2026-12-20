@@ -9,7 +9,9 @@ import { getBindings } from '../../env'
 import { requireAdmin } from '../../auth/middleware'
 import {
   hashPassword,
-  verifyPassword,
+  verifyPasswordAtCurrentCost,
+  burnPasswordVerificationTime,
+  passwordHashNeedsRehash,
   createAdminSession,
   revokeAdminSession,
   claimInitialAdmin,
@@ -312,6 +314,9 @@ authRoutes.post('/login', async (c) => {
   const admin = await db.select().from(ekAdmins).where(eq(ekAdmins.email, email)).get()
 
   if (!admin) {
+    // Mesmo custo de PBKDF2 de uma verificação real para não revelar por timing
+    // se o e-mail existe.
+    await burnPasswordVerificationTime(password)
     await recordAudit(c, {
       action: 'admin.login.failed',
       entity: 'admin',
@@ -323,7 +328,7 @@ authRoutes.post('/login', async (c) => {
     )
   }
 
-  const isValidPassword = await verifyPassword(password, admin.password)
+  const isValidPassword = await verifyPasswordAtCurrentCost(password, admin.password)
   if (!isValidPassword) {
     await recordAudit(c, {
       action: 'admin.login.failed',
@@ -335,6 +340,20 @@ authRoutes.post('/login', async (c) => {
       { success: false, error: { message: 'Credenciais de administrador inválidas.' } },
       401,
     )
+  }
+
+  // Upgrade transparente do custo do hash em logins bem-sucedidos (best-effort:
+  // uma falha de escrita não pode impedir um login com credenciais válidas)
+  if (passwordHashNeedsRehash(admin.password)) {
+    try {
+      const upgraded = await hashPassword(password)
+      await db
+        .update(ekAdmins)
+        .set({ password: upgraded, updatedAt: new Date() })
+        .where(eq(ekAdmins.id, admin.id))
+    } catch (err) {
+      console.error('[AdminAuth] Falha ao regravar hash de senha:', err)
+    }
   }
 
   // Cria nova sessão administrativa

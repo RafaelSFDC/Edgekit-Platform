@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, beforeEach, afterEach, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, afterEach, afterAll, vi } from 'vitest'
 import { sql, eq } from 'drizzle-orm'
 import { app } from '../src/server/app'
 import { getDb } from '../src/server/db'
@@ -22,7 +22,12 @@ import {
 } from '../src/server/db/schema'
 import { createEdgekitClient } from '../../../packages/client/src/index'
 import { localFunctionsRegistry } from '../../../functions/index'
-import { ADMIN_COOKIE_NAME } from '../src/server/auth/admin-auth'
+import {
+  ADMIN_COOKIE_NAME,
+  hashPassword,
+  passwordHashNeedsRehash,
+  PBKDF2_ITERATIONS,
+} from '../src/server/auth/admin-auth'
 import { evaluateTablePolicy } from '../src/server/policies/engine'
 import { computeWebhookSignature, verifyWebhookSignature } from '../src/server/realtime/webhooks'
 import { getBindings } from '../src/server/env'
@@ -180,6 +185,57 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
 
     const setCookie = res.headers.get('set-cookie')
     expect(setCookie).toContain(ADMIN_COOKIE_NAME)
+  })
+
+  it('POST /api/v1/admin/login com e-mail inexistente retorna 401 com a mesma mensagem', async () => {
+    const res = await app.request('/api/v1/admin/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'ninguem@edgekit.dev',
+        password: 'senha-errada-qualquer',
+      }),
+    })
+
+    expect(res.status).toBe(401)
+    const json: any = await res.json()
+    expect(json.success).toBe(false)
+    expect(json.error.message).toBe('Credenciais de administrador inválidas.')
+  })
+
+  it('passwordHashNeedsRehash só aceita o formato canônico com custo suficiente', () => {
+    expect(passwordHashNeedsRehash(`pbkdf2:${PBKDF2_ITERATIONS}:aa:bb`)).toBe(false)
+    expect(passwordHashNeedsRehash('pbkdf2:100000:aa:bb')).toBe(true)
+    expect(passwordHashNeedsRehash('pbkdf2:600000lixo:aa:bb')).toBe(true)
+    expect(passwordHashNeedsRehash('pbkdf2::aa:bb')).toBe(true)
+    expect(passwordHashNeedsRehash('scrypt:600000:aa:bb')).toBe(true)
+    expect(passwordHashNeedsRehash('')).toBe(true)
+  })
+
+  it('POST /api/v1/admin/login regrava o hash quando o custo do PBKDF2 está desatualizado', async () => {
+    const db = await getDb()
+    const legacyHash = await hashPassword('senha-segura-owner-123', 1_000)
+    await db.update(ekAdmins).set({ password: legacyHash }).where(eq(ekAdmins.email, 'owner@edgekit.dev'))
+
+    const res = await app.request('/api/v1/admin/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'owner@edgekit.dev',
+        password: 'senha-segura-owner-123',
+      }),
+    })
+    expect(res.status).toBe(200)
+
+    const refreshed = await db
+      .select()
+      .from(ekAdmins)
+      .where(eq(ekAdmins.email, 'owner@edgekit.dev'))
+      .get()
+    expect(refreshed?.password.startsWith(`pbkdf2:${PBKDF2_ITERATIONS}:`)).toBe(true)
+
+    // Mantém o cookie de admin atualizado para os testes seguintes
+    adminCookie = res.headers.get('set-cookie')?.split(';')[0] || adminCookie
   })
 
   it('POST /api/v1/admin/login com senha incorreta retorna 401', async () => {
@@ -752,6 +808,86 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       expect(json.success).toBe(true)
       expect(Array.isArray(json.data)).toBe(true)
       expect(json.data.length).toBeGreaterThan(0)
+    })
+
+    it('PATCH /api/v1/admin/users/:id/role rejeita função fora do domínio', async () => {
+      const res = await app.request(`/api/v1/admin/users/${createdUserId}/role`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({ role: 'superadmin' }),
+      })
+
+      expect(res.status).toBe(400)
+      const json: any = await res.json()
+      expect(json.error.code).toBe('INVALID_ROLE')
+    })
+
+    it('PATCH /api/v1/admin/users/:id/role retorna 404 para usuário inexistente', async () => {
+      const res = await app.request('/api/v1/admin/users/user_nao_existe/role', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({ role: 'admin' }),
+      })
+
+      expect(res.status).toBe(404)
+      const json: any = await res.json()
+      expect(json.error.code).toBe('USER_NOT_FOUND')
+    })
+
+    it('PATCH /api/v1/admin/users/:id/role atualiza a função do usuário final', async () => {
+      const res = await app.request(`/api/v1/admin/users/${createdUserId}/role`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({ role: 'admin' }),
+      })
+
+      expect(res.status).toBe(200)
+      const db = await getDb()
+      const updated = await db.select().from(users).where(eq(users.id, createdUserId)).get()
+      expect(updated?.role).toBe('admin')
+
+      // Não deixa a suíte com o usuário promovido para os testes seguintes
+      await db.update(users).set({ role: 'user' }).where(eq(users.id, createdUserId))
+    })
+
+    it('PATCH /api/v1/admin/users/:id/role exige o campo role', async () => {
+      const res = await app.request(`/api/v1/admin/users/${createdUserId}/role`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({}),
+      })
+
+      expect(res.status).toBe(400)
+      const json: any = await res.json()
+      expect(json.error.code).toBe('INVALID_ROLE')
+    })
+
+    it('POST /api/v1/admin/users aplica a função mesmo com e-mail em caixa mista', async () => {
+      const res = await app.request('/api/v1/admin/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({
+          name: 'Usuário Caixa Mista',
+          email: 'MixedCase@Edgekit.dev',
+          password: 'senha-mixed-case-123',
+          role: 'admin',
+        }),
+      })
+
+      expect(res.status).toBe(201)
+      const json: any = await res.json()
+      expect(json.data.role).toBe('admin')
+
+      const db = await getDb()
+      const stored = await db.select().from(users).where(eq(users.email, 'mixedcase@edgekit.dev')).get()
+      expect(stored?.role).toBe('admin')
+
+      // Limpa o usuário criado para não afetar os testes seguintes
+      if (stored) {
+        await db.delete(sessions).where(eq(sessions.userId, stored.id))
+        await db.delete(accounts).where(eq(accounts.userId, stored.id))
+        await db.delete(users).where(eq(users.id, stored.id))
+      }
     })
   })
 
@@ -3552,26 +3688,32 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       }
       const body = JSON.stringify({ email: 'nao-existe@edgekit.test', password: 'wrong-password' })
 
-      for (let i = 0; i < 20; i++) {
-        const allowed = await app.request('/api/v1/admin/login', { method: 'POST', headers, body })
-        expect(allowed.status).not.toBe(429)
+      // A janela fixa não pode virar no meio do loop (o PBKDF2 do login é lento)
+      const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-01-01T00:00:10Z'))
+      try {
+        for (let i = 0; i < 20; i++) {
+          const allowed = await app.request('/api/v1/admin/login', { method: 'POST', headers, body })
+          expect(allowed.status).not.toBe(429)
+        }
+
+        const limited = await app.request('/api/v1/admin/login', { method: 'POST', headers, body })
+        expect(limited.status).toBe(429)
+        const retryAfter = Number(limited.headers.get('retry-after'))
+        expect(Number.isInteger(retryAfter)).toBe(true)
+        expect(retryAfter).toBeGreaterThan(0)
+        const json: any = await limited.json()
+        expect(json.error.code).toBe('RATE_LIMITED')
+
+        // Outro IP não é afetado pela janela do atacante
+        const otherIp = await app.request('/api/v1/admin/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-real-ip': '203.0.113.251' },
+          body,
+        })
+        expect(otherIp.status).not.toBe(429)
+      } finally {
+        nowSpy.mockRestore()
       }
-
-      const limited = await app.request('/api/v1/admin/login', { method: 'POST', headers, body })
-      expect(limited.status).toBe(429)
-      const retryAfter = Number(limited.headers.get('retry-after'))
-      expect(Number.isInteger(retryAfter)).toBe(true)
-      expect(retryAfter).toBeGreaterThan(0)
-      const json: any = await limited.json()
-      expect(json.error.code).toBe('RATE_LIMITED')
-
-      // Outro IP não é afetado pela janela do atacante
-      const otherIp = await app.request('/api/v1/admin/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-real-ip': '203.0.113.251' },
-        body,
-      })
-      expect(otherIp.status).not.toBe(429)
     })
   })
 })

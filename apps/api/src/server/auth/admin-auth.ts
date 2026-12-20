@@ -26,7 +26,9 @@ export async function claimInitialAdmin(
   return Array.isArray(rows) && rows.length > 0
 }
 
-const ITERATIONS = 100_000
+// OWASP recomenda 600k iterações para PBKDF2-HMAC-SHA256. Hashes antigos com
+// menos iterações continuam válidos: verifyPassword lê o custo gravado no hash.
+export const PBKDF2_ITERATIONS = 600_000
 const KEY_LENGTH = 256 // bits
 
 /**
@@ -53,7 +55,10 @@ function hexToBuffer(hex: string): Uint8Array {
 /**
  * Gera hash seguro de senha utilizando PBKDF2 com SHA-256 nativo de WebCrypto
  */
-export async function hashPassword(password: string): Promise<string> {
+export async function hashPassword(
+  password: string,
+  iterations: number = PBKDF2_ITERATIONS,
+): Promise<string> {
   const salt = crypto.getRandomValues(new Uint8Array(16))
   const enc = new TextEncoder()
   const passwordKey = await crypto.subtle.importKey(
@@ -68,7 +73,7 @@ export async function hashPassword(password: string): Promise<string> {
     {
       name: 'PBKDF2',
       salt,
-      iterations: ITERATIONS,
+      iterations,
       hash: 'SHA-256',
     },
     passwordKey,
@@ -77,7 +82,14 @@ export async function hashPassword(password: string): Promise<string> {
 
   const saltHex = bufferToHex(salt)
   const hashHex = bufferToHex(derivedBits)
-  return `pbkdf2:${ITERATIONS}:${saltHex}:${hashHex}`
+  return `pbkdf2:${iterations}:${saltHex}:${hashHex}`
+}
+
+/** Custo gravado no hash; null quando o formato não é canônico. */
+function storedIterations(storedHash: string): number | null {
+  const parts = storedHash.split(':')
+  if (parts.length !== 4 || parts[0] !== 'pbkdf2' || !/^\d+$/.test(parts[1])) return null
+  return Number(parts[1])
 }
 
 /**
@@ -85,12 +97,12 @@ export async function hashPassword(password: string): Promise<string> {
  */
 export async function verifyPassword(password: string, storedHash: string): Promise<boolean> {
   try {
+    const iterations = storedIterations(storedHash)
     const parts = storedHash.split(':')
-    if (parts.length !== 4 || parts[0] !== 'pbkdf2') {
+    if (iterations === null || iterations <= 0) {
       return false
     }
 
-    const iterations = parseInt(parts[1], 10)
     const salt = hexToBuffer(parts[2])
     const expectedHashHex = parts[3]
 
@@ -119,6 +131,65 @@ export async function verifyPassword(password: string, storedHash: string): Prom
   } catch {
     return false
   }
+}
+
+/**
+ * Indica se o hash gravado usa um custo abaixo do atual e deve ser regravado
+ * no próximo login bem-sucedido (upgrade transparente).
+ */
+export function passwordHashNeedsRehash(storedHash: string): boolean {
+  const iterations = storedIterations(storedHash)
+  return iterations === null || iterations < PBKDF2_ITERATIONS
+}
+
+// Hash descartável por custo, memoizado para a equalização de tempo.
+const dummyHashes = new Map<number, Promise<string>>()
+
+function getDummyHash(iterations: number): Promise<string> {
+  let pending = dummyHashes.get(iterations)
+  if (!pending) {
+    pending = hashPassword('edgekit-timing-equalizer', iterations).catch((err) => {
+      dummyHashes.delete(iterations)
+      throw err
+    })
+    dummyHashes.set(iterations, pending)
+  }
+  return pending
+}
+
+/**
+ * Consome `iterations` de PBKDF2 (padrão: o custo atual) quando o e-mail não
+ * existe, evitando enumerar contas pelo tempo de resposta do login.
+ */
+export async function burnPasswordVerificationTime(
+  password: string,
+  iterations: number = PBKDF2_ITERATIONS,
+): Promise<void> {
+  if (iterations <= 0) return
+  try {
+    await verifyPassword(password, await getDummyHash(iterations))
+  } catch {
+    // Equalização é best-effort: uma falha transitória não pode derrubar o login
+  }
+}
+
+/**
+ * Verifica a senha e, em caso de falha com hash legado, consome apenas a
+ * diferença de custo para que o tempo de resposta não revele a existência da
+ * conta. Em caso de sucesso o rehash no login já eleva o custo.
+ */
+export async function verifyPasswordAtCurrentCost(
+  password: string,
+  storedHash: string,
+): Promise<boolean> {
+  const isValid = await verifyPassword(password, storedHash)
+  if (!isValid) {
+    const iterations = storedIterations(storedHash)
+    if (iterations !== null && iterations < PBKDF2_ITERATIONS) {
+      await burnPasswordVerificationTime(password, PBKDF2_ITERATIONS - iterations)
+    }
+  }
+  return isValid
 }
 
 /**

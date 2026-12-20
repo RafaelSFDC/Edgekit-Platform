@@ -24,7 +24,6 @@ const EXISTING_ROLE_COMPARISONS = new Map([
   ['apps/api/src/server/routes/auth.routes.ts', 1],
   ['apps/api/src/server/policies/engine.ts', 2],
   ['apps/api/src/server/routes/admin/auth.routes.ts', 6],
-  ['apps/api/src/server/routes/admin/users.routes.ts', 1],
 ])
 
 const COMPARISON_OPERATORS = new Set(['==', '===', '!=', '!==', '<', '<=', '>', '>='])

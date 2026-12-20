@@ -65,7 +65,7 @@ Dentro do ecossistema Edgekit existem dois conceitos fundamentais que **não se 
   2. `users`: Usuários finais cadastrados na aplicação desenvolvida.
 * **O Porquê:**
   - Se os administradores da plataforma e os usuários do app compartilhassem a mesma tabela (ex: apenas uma coluna `role = 'admin'`), qualquer brecha no fluxo de cadastro ou atualização de perfil de usuário do app poderia permitir escalonamento de privilégios para acesso total ao banco D1 e ao storage R2.
-  - As senhas dos administradores são protegidas com `WebCrypto PBKDF2` (100.000 iterações, salt 16 bytes) e sessões HttpOnly isoladas (`edgekit_admin_session`).
+  - As senhas dos administradores são protegidas com `WebCrypto PBKDF2` (600.000 iterações, salt 16 bytes) e sessões HttpOnly isoladas (`edgekit_admin_session`).
   - O SQL Runner do painel possui guardrail no servidor que impede mutações diretas em `_ek_admins` e `_ek_api_keys`.
 
 ---

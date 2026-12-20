@@ -29,9 +29,10 @@ Uma das falhas mais comuns em sistemas BaaS amadores é misturar a equipe que op
 ### 2.1. Criptografia de Senhas com PBKDF2 WebCrypto
 Não são utilizadas bibliotecas nativas C++ de Node (como `bcrypt` legado) que quebram nos Workers da Cloudflare. A segurança das senhas administrativas é garantida via **Web Crypto API pura**:
 * **Algoritmo:** `PBKDF2` com hash `SHA-256`.
-* **Iterações:** 100.000 iterações obrigatórias.
+* **Iterações:** 600.000 (recomendação OWASP para PBKDF2-HMAC-SHA256). Hashes antigos com menos iterações continuam válidos e são regravados automaticamente no próximo login bem-sucedido.
 * **Salt:** 16 bytes gerados criptograficamente (`crypto.getRandomValues`).
-* **Formato de armazenamento:** `pbkdf2:100000:<salt_hex>:<hash_hex>`.
+* **Formato de armazenamento:** `pbkdf2:<iteracoes>:<salt_hex>:<hash_hex>`.
+* **Enumeração por tempo:** e-mails inexistentes passam por uma verificação PBKDF2 descartável no custo atual antes do 401, e hashes legados consomem a diferença de custo após a verificação, para que o tempo de resposta não revele quais contas existem.
 
 ### 2.2. Sessões HttpOnly Seguras
 * O login administrativo em `POST /api/v1/admin/login` emite um cookie de sessão assinado:
