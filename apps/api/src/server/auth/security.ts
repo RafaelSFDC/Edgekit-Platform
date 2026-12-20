@@ -4,6 +4,7 @@ import { getDb } from '../db'
 import { getBindings } from '../env'
 import { ekSettings } from '../db/schema'
 import { EpochCache } from '../cache/epoch-cache'
+import { createCacheApiBackend } from '../cache/persistent-cache'
 import { bumpCacheEpoch, readCacheEpoch } from '../cache/cache-epoch'
 
 export interface SecurityConfig {
@@ -13,8 +14,10 @@ export interface SecurityConfig {
 }
 
 const securityConfigCache = new EpochCache({
-  defaultTtlMs: 10000,
-  epochTtlMs: 5000,
+  namespace: 'security_config',
+  defaultTtlMs: 5000,
+  epochTtlMs: 1000,
+  backend: createCacheApiBackend(),
   readEpoch: () => readCacheEpoch('security_config'),
 })
 
@@ -174,8 +177,9 @@ export async function getSecurityConfigStrict(): Promise<SecurityConfig> {
 }
 
 export async function invalidateSecurityConfigCache() {
-  // Invalida imediatamente neste isolate e propaga o epoch para os demais
-  securityConfigCache.invalidate()
+  // Invalida imediatamente neste isolate (inclusive o L2 da chave 'config') e
+  // propaga o epoch para os demais.
+  securityConfigCache.invalidate('config')
   try {
     await bumpCacheEpoch('security_config')
   } catch (err) {

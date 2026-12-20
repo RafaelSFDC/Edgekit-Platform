@@ -5,6 +5,7 @@ import type { AppEnv } from '../../types'
 import { getDb } from '../../db'
 import { ekTablePolicies } from '../../db/schema'
 import { requireAdminRole } from '../../auth/middleware'
+import { invalidateTablePoliciesCache } from '../../data/access'
 import { TablePolicyUpdateSchema, DeclarativeRuleSchema } from '../../schemas'
 
 export const policiesRoutes = new Hono<AppEnv>()
@@ -162,6 +163,8 @@ policiesRoutes.put('/tables/:name/policy', requireAdminRole('admin'), async (c) 
       updatedAt: now,
     })
   }
+
+  await invalidateTablePoliciesCache(tableName)
 
   return c.json({
     success: true,

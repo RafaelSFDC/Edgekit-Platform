@@ -93,4 +93,102 @@ describe('EpochCache', () => {
     expect(await cache.get('k', loader)).toBe(1)
     expect(await cache.get('k', loader)).toBe(2)
   })
+
+  it('L2 persistente serve outro isolate (L1 vazio) e repopula o L1', async () => {
+    const backend = jsonBackend()
+    let loads = 0
+    const loader = async () => {
+      loads++
+      return 'shared'
+    }
+    const options = {
+      namespace: 'ns',
+      backend,
+      readEpoch: async () => 1,
+      epochTtlMs: 0,
+      defaultTtlMs: 60_000,
+    }
+
+    expect(await new EpochCache(options).get('k', loader)).toBe('shared')
+    expect(loads).toBe(1)
+
+    // Segundo "isolate": mesmo L2, L1 próprio e vazio.
+    expect(await new EpochCache(options).get('k', loader)).toBe('shared')
+    expect(loads).toBe(1)
+    // O valor passou por JSON de verdade (não é a mesma referência).
+    expect(backend.store.size).toBe(1)
+  })
+
+  it('epoch novo não reaproveita o valor antigo do L2', async () => {
+    let epoch = 1
+    let loads = 0
+    const backend = jsonBackend()
+    const cache = new EpochCache({
+      namespace: 'ns',
+      backend,
+      readEpoch: async () => epoch,
+      epochTtlMs: 0,
+      defaultTtlMs: 60_000,
+    })
+    const loader = async () => ++loads
+
+    expect(await cache.get('k', loader)).toBe(1)
+    epoch = 2
+    expect(await cache.get('k', loader)).toBe(2)
+  })
+
+  it('invalidate(key) remove a entrada do L2', async () => {
+    const backend = jsonBackend()
+    let loads = 0
+    const options = {
+      namespace: 'ns',
+      backend,
+      readEpoch: async () => 1,
+      epochTtlMs: 0,
+      defaultTtlMs: 60_000,
+    }
+    const cache = new EpochCache(options)
+    await cache.get('k', async () => ++loads)
+    cache.invalidate('k')
+    await new EpochCache(options).get('k', async () => ++loads)
+    expect(loads).toBe(2)
+  })
+
+  it('falha do L2 não quebra o loader', async () => {
+    const cache = new EpochCache({
+      namespace: 'ns',
+      backend: {
+        get: async () => {
+          throw new Error('cache down')
+        },
+        set: async () => {
+          throw new Error('cache down')
+        },
+      },
+      readEpoch: async () => 1,
+      epochTtlMs: 0,
+      defaultTtlMs: 60_000,
+    })
+
+    expect(await cache.get('k', async () => 'value')).toBe('value')
+    expect(await cache.get('k2', async () => 'value2')).toBe('value2')
+  })
 })
+
+/** Backend fake que serializa como o L2 real (JSON), expondo perda de tipos. */
+function jsonBackend() {
+  const store = new Map<string, string>()
+  return {
+    store,
+    get: async (key: string) => {
+      const raw = store.get(key)
+      return raw === undefined ? undefined : JSON.parse(raw)
+    },
+    set: async (key: string, value: unknown) => {
+      store.set(key, JSON.stringify(value))
+    },
+    delete: async (key: string) => {
+      store.delete(key)
+    },
+  }
+}

@@ -8,7 +8,7 @@ import { ekTablePolicies, ekStorageObjects, users } from '../../db/schema'
 import { requireAdminRole } from '../../auth/middleware'
 import { recordAudit } from '../../auth/audit'
 import { hashToken } from '../../auth/admin-auth'
-import { invalidateTableColumnsCache } from '../../data/access'
+import { invalidateTableColumnsCache, invalidateTablePoliciesCache } from '../../data/access'
 import { publicErrorMessage } from '../../errors'
 
 export const databaseRoutes = new Hono<AppEnv>()
@@ -463,6 +463,7 @@ databaseRoutes.post('/tables', requireAdminRole('developer'), async (c) => {
     })
 
     await invalidateTableColumnsCache(tableName)
+    await invalidateTablePoliciesCache(tableName)
 
     return c.json(
       {
@@ -533,6 +534,7 @@ databaseRoutes.delete('/tables/:name', requireAdminRole('developer'), async (c) 
     await db.run(sql.raw(`DROP TABLE \`${tableName}\``))
     await db.delete(ekTablePolicies).where(eq(ekTablePolicies.tableName, tableName)).catch(() => {})
     await invalidateTableColumnsCache(tableName)
+    await invalidateTablePoliciesCache(tableName)
     return c.json({ success: true, message: `Tabela "${tableName}" excluída com sucesso.` })
   } catch (err: any) {
     return c.json({ success: false, error: { message: await publicErrorMessage(err, 'Falha ao processar a operação no banco de dados.') } }, 500)

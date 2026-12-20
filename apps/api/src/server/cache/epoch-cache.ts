@@ -7,10 +7,15 @@
  * prefixo. Um TTL por entrada serve de backstop caso a fonte falhe.
  */
 import { recordCacheHit, recordCacheMiss } from '../metrics/request-metrics'
+import type { PersistentCache } from './persistent-cache'
 
 export interface EpochCacheOptions {
+  /** Prefixo das chaves no L2 (evita colisão entre caches). */
+  namespace?: string
   defaultTtlMs?: number
   epochTtlMs?: number
+  /** L2 persistente opcional (ex.: Cache API). Sem ele, só L1 em memória. */
+  backend?: PersistentCache | null
   readEpoch: () => Promise<number>
 }
 
@@ -43,7 +48,7 @@ export class EpochCache {
       // Sem fonte de epoch: mantém o último conhecido (ou 0) e tenta de novo depois
       this.#localEpoch = Math.max(this.#localEpoch, 0)
     }
-    this.#localEpochExpiresAt = now + (this.#options.epochTtlMs ?? 5000)
+    this.#localEpochExpiresAt = Date.now() + (this.#options.epochTtlMs ?? 5000)
     return this.#localEpoch
   }
 
@@ -59,16 +64,40 @@ export class EpochCache {
       return cached.value as T
     }
 
+    const ttlMs = this.#options.defaultTtlMs ?? 60_000
+    const backend = this.#options.backend
+    const l2Key = `${this.#options.namespace ?? 'default'}:${key}`
+
+    // L2 persistente: um acerto repopula o L1 respeitando a expiração original.
+    if (backend) {
+      try {
+        const entry = asPersistedEntry(await backend.get(l2Key))
+        if (entry && entry.epoch === epoch && entry.expiresAt > Date.now()) {
+          if (generation === this.#generation) {
+            this.#entries.set(key, entry)
+            recordCacheHit()
+            return entry.value as T
+          }
+        }
+      } catch {
+        // L2 indisponível: segue para o loader
+      }
+    }
+
     recordCacheMiss()
     const value = await loader()
 
     // Se houve invalidate() durante o load, não repopula com dado potencialmente velho
     if (generation === this.#generation) {
-      this.#entries.set(key, {
-        value,
-        epoch,
-        expiresAt: Date.now() + (this.#options.defaultTtlMs ?? 60_000),
-      })
+      const expiresAt = Date.now() + ttlMs
+      this.#entries.set(key, { value, epoch, expiresAt })
+      if (backend && value !== undefined) {
+        try {
+          await backend.set(l2Key, { epoch, expiresAt, value }, ttlMs)
+        } catch {
+          // Falha de escrita no L2 não afeta a resposta
+        }
+      }
     }
 
     return value
@@ -78,6 +107,11 @@ export class EpochCache {
   invalidate(key?: string): void {
     if (key) {
       this.#entries.delete(key)
+      // Remove também o L2 desta chave: se o bump do epoch falhar, não ressuscita.
+      const backend = this.#options.backend
+      if (backend?.delete) {
+        void backend.delete(`${this.#options.namespace ?? 'default'}:${key}`).catch(() => {})
+      }
     } else {
       this.#entries.clear()
     }
@@ -85,4 +119,15 @@ export class EpochCache {
     this.#localEpoch = -1
     this.#localEpochExpiresAt = 0
   }
+}
+
+interface PersistedEntry extends CacheEntry {}
+
+function asPersistedEntry(raw: unknown): PersistedEntry | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const candidate = raw as Partial<PersistedEntry>
+  if (typeof candidate.epoch !== 'number' || typeof candidate.expiresAt !== 'number') {
+    return undefined
+  }
+  return { epoch: candidate.epoch, expiresAt: candidate.expiresAt, value: candidate.value }
 }

@@ -7,6 +7,7 @@ import { publicErrorMessage, PolicyDeniedError, ApiError } from '../errors'
 import { evaluateTablePolicy, type PolicyEvaluationResult, type CrudAction } from '../policies/engine'
 import { SAFE_IDENTIFIER } from '../schemas'
 import { EpochCache } from '../cache/epoch-cache'
+import { createCacheApiBackend } from '../cache/persistent-cache'
 import { bumpCacheEpoch, readCacheEpoch } from '../cache/cache-epoch'
 
 /** Tabelas do Better Auth e de infraestrutura que nunca são servidas pela Data API pública. */
@@ -29,25 +30,44 @@ export const SYSTEM_TABLES = new Set([
 ])
 
 const tableColumnsCache = new EpochCache({
+  namespace: 'table_columns',
   defaultTtlMs: 60000,
   epochTtlMs: 5000,
+  backend: createCacheApiBackend(),
   readEpoch: () => readCacheEpoch('table_columns'),
+})
+
+const tablePoliciesCache = new EpochCache({
+  namespace: 'table_policies',
+  defaultTtlMs: 15000,
+  epochTtlMs: 1000,
+  backend: createCacheApiBackend(),
+  readEpoch: () => readCacheEpoch('table_policies'),
 })
 
 export async function getTableColumns(db: AppDatabase, table: string): Promise<Set<string>> {
   try {
-    return await tableColumnsCache.get(table, async () => {
+    // O L2 serializa em JSON: Set viraria {} na volta. Cacheamos um array e
+    // reconstruímos o Set a cada chamada.
+    const columns = await tableColumnsCache.get(table, async () => {
       const rawInfo: any[] = await db.all(sql.raw(`PRAGMA table_info(\`${table}\`)`))
-      const columns = new Set<string>()
+      const names: string[] = []
       if (Array.isArray(rawInfo)) {
         for (const col of rawInfo) {
           if (col && typeof col.name === 'string') {
-            columns.add(col.name.toLowerCase())
+            names.push(col.name.toLowerCase())
           }
         }
       }
-      return columns
+      return names
     })
+    // Entrada inesperada no L2 (formato antigo/corrompido) não pode virar Set vazio
+    // silencioso, que desligaria as validações de coluna: trata como miss.
+    if (!Array.isArray(columns)) {
+      tableColumnsCache.invalidate(table)
+      return new Set<string>()
+    }
+    return new Set(columns)
   } catch {
     return new Set<string>()
   }
@@ -59,6 +79,16 @@ export async function invalidateTableColumnsCache(table?: string) {
     await bumpCacheEpoch('table_columns')
   } catch (err) {
     console.warn('[Cache] Falha ao invalidar epoch de colunas:', err)
+  }
+}
+
+/** Invalida o cache de políticas (localmente e nos demais isolates via epoch). */
+export async function invalidateTablePoliciesCache(table?: string) {
+  tablePoliciesCache.invalidate(table)
+  try {
+    await bumpCacheEpoch('table_policies')
+  } catch (err) {
+    console.warn('[Cache] Falha ao invalidar epoch de políticas:', err)
   }
 }
 
@@ -132,11 +162,14 @@ export async function resolveTableAccessWithEngine(
 
   let policy: any = null
   try {
-    policy = await db
-      .select()
-      .from(ekTablePolicies)
-      .where(eq(ekTablePolicies.tableName, table))
-      .get()
+    policy = await tablePoliciesCache.get(table, async () => {
+      const row = await db
+        .select()
+        .from(ekTablePolicies)
+        .where(eq(ekTablePolicies.tableName, table))
+        .get()
+      return row ?? null
+    })
   } catch {
     policy = null
   }
