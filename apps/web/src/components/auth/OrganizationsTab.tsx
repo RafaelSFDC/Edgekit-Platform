@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { QueryError } from '../common/QueryError';
 import {
   Dialog,
   DialogContent,
@@ -44,13 +45,19 @@ export const OrganizationsTab: React.FC<OrganizationsTabProps> = ({ allUsers }) 
   const [newMemberUserId, setNewMemberUserId] = useState('');
   const [newMemberRole, setNewMemberRole] = useState<'member' | 'admin' | 'owner'>('member');
 
-  const { data: orgs = [], isLoading, refetch } = useOrganizationsQuery();
+  const {
+    data: orgs = [],
+    isLoading,
+    refetch,
+    isError: orgsError,
+  } = useOrganizationsQuery();
   const createOrgMutation = useCreateOrganizationMutation();
 
   const {
     data: members = [],
     isLoading: loadingMembers,
     refetch: refetchMembers,
+    isError: membersError,
   } = useOrganizationMembersQuery(selectedOrg?.id || '');
 
   const addMemberMutation = useAddOrganizationMemberMutation(selectedOrg?.id || '');
@@ -138,6 +145,7 @@ export const OrganizationsTab: React.FC<OrganizationsTabProps> = ({ allUsers }) 
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             placeholder={t.auth.organizations.searchPlaceholder}
+            aria-label={t.auth.organizations.searchPlaceholder}
             className="w-full h-8 pl-8 pr-2.5 rounded-lg bg-muted/40 border border-border/70 text-xs text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
           />
         </div>
@@ -177,7 +185,9 @@ export const OrganizationsTab: React.FC<OrganizationsTabProps> = ({ allUsers }) 
           </Badge>
         </div>
 
-        {isLoading ? (
+        {orgsError ? (
+          <QueryError onRetry={() => refetch()} />
+        ) : isLoading ? (
           <div className="p-12 text-center text-xs text-muted-foreground flex items-center justify-center gap-2">
             <RefreshCw className="size-4 animate-spin text-primary" />
             <span>{t.auth.organizations.loading}</span>
@@ -374,7 +384,9 @@ export const OrganizationsTab: React.FC<OrganizationsTabProps> = ({ allUsers }) 
 
           {/* Lista de Membros */}
           <div className="flex-1 overflow-y-auto space-y-2 py-2 pr-1">
-            {loadingMembers ? (
+            {membersError ? (
+              <QueryError onRetry={() => refetchMembers()} />
+            ) : loadingMembers ? (
               <div className="p-8 text-center text-xs text-muted-foreground">
                 {t.auth.members.loading}
               </div>

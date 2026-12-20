@@ -579,35 +579,18 @@ export async function broadcastRealtime(
 export async function fetchTablePolicy(
   table: string
 ): Promise<TablePolicy> {
-  try {
-    const { data } = await apiRequest<TablePolicy>(
-      `/api/v1/admin/tables/${encodeURIComponent(table)}/policy`,
-      {
-        errorMessage: 'Falha ao obter política da tabela.',
-      }
-    );
-    return (
-      data || {
-        tableName: table,
-        rlsEnabled: true,
-        selectRule: 'public',
-        insertRule: 'authenticated',
-        updateRule: 'owner',
-        deleteRule: 'owner',
-        ownerColumn: 'user_id',
-      }
-    );
-  } catch {
-    return {
-      tableName: table,
-      rlsEnabled: true,
-      selectRule: 'public',
-      insertRule: 'authenticated',
-      updateRule: 'owner',
-      deleteRule: 'owner',
-      ownerColumn: 'user_id',
-    };
+  // Sem fallback silencioso: devolver uma política default em caso de erro faria
+  // a UI exibir valores que não são os reais e o usuário poderia salvá-los por cima.
+  const { data } = await apiRequest<TablePolicy | undefined>(
+    `/api/v1/admin/tables/${encodeURIComponent(table)}/policy`,
+    {
+      errorMessage: 'Falha ao obter política da tabela.',
+    }
+  );
+  if (!data) {
+    throw new Error('Resposta inválida ao carregar a política da tabela.');
   }
+  return data;
 }
 
 export async function updateTablePolicy(

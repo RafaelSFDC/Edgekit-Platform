@@ -70,6 +70,7 @@ export const TableListSidebar: React.FC<TableListSidebarProps> = ({
             value={filterText}
             onChange={(e) => setFilterText(e.target.value)}
             placeholder={t.database.sidebar.filterTables}
+            aria-label={t.database.sidebar.filterTables}
             className="w-full h-7.5 pl-8 pr-2.5 rounded-lg bg-muted/50 border border-border/70 text-xs text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
           />
         </div>
@@ -121,7 +122,7 @@ export const TableListSidebar: React.FC<TableListSidebarProps> = ({
                       type="button"
                       aria-label={t.database.sidebar.dropTableAria}
                       onClick={() => onOpenDrop(tbl.name)}
-                      className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1 text-muted-foreground hover:text-destructive transition-opacity cursor-pointer rounded-sm hover:bg-destructive/10"
+                      className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 p-1 text-muted-foreground hover:text-destructive transition-opacity cursor-pointer rounded-sm hover:bg-destructive/10"
                     >
                       <Trash2 className="size-3" />
                     </button>

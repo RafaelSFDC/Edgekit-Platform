@@ -3,10 +3,35 @@ import type { AppEnv } from '../types'
 import { getBindings } from '../env'
 import { requireAuth } from '../auth/middleware'
 import { resolveCorsOrigin } from '../auth/security'
+import {
+  applyRealtimeIdentityParams,
+  authorizeChannelAccess,
+  type ChannelIdentity,
+} from '../realtime/access'
 
 export const realtimeRoutes = new Hono<AppEnv>()
 
 const REALTIME_HUB_NAME = 'realtime_hub'
+
+/** Identidade usada para autorizar canais: sempre derivada de credenciais verificadas. */
+function channelIdentity(c: Context<AppEnv>): ChannelIdentity {
+  const user = c.get('user')
+  const admin = c.get('admin')
+  const apiKey = c.get('apiKey')
+  const role = c.get('role')
+  const session = c.get('session')
+
+  return {
+    userId: user?.id ?? admin?.id,
+    isAdmin: Boolean(admin) || apiKey?.type === 'service_role' || role === 'service_role',
+    activeOrganizationId:
+      session?.activeOrganizationId ?? user?.activeOrganizationId ?? user?.organizationId ?? undefined,
+  }
+}
+
+function forbiddenChannel(c: Context<AppEnv>, code: string, message: string) {
+  return c.json({ success: false, error: { code, message } }, 403)
+}
 
 async function handleWebSocketUpgrade(c: Context<AppEnv>, defaultChannel?: string) {
   const bindings = await getBindings()
@@ -46,7 +71,6 @@ async function handleWebSocketUpgrade(c: Context<AppEnv>, defaultChannel?: strin
   const user = c.get('user')
   const admin = c.get('admin')
   const apiKey = c.get('apiKey')
-  const role = c.get('role')
 
   // Conexão exige identidade real: sessão de admin/usuário ou service_role.
   // A anon key é pública e, sozinha, não autentica (igual ao requireAuth das rotas HTTP).
@@ -64,30 +88,25 @@ async function handleWebSocketUpgrade(c: Context<AppEnv>, defaultChannel?: strin
     )
   }
 
-  const isAdmin = Boolean(
-    admin ||
-    apiKey?.type === 'service_role' ||
-    role === 'service_role',
-  )
+  const identity = channelIdentity(c)
   const target = new URL(c.req.url)
 
   if (defaultChannel) {
-    if ((defaultChannel.startsWith('_ek_') || defaultChannel.startsWith('db:')) && !isAdmin) {
-      return c.json(
-        {
-          success: false,
-          error: {
-            code: 'FORBIDDEN_CHANNEL',
-            message: 'Acesso a canais internos do sistema (_ek_*, db:*) é restrito.',
-          },
-        },
-        403,
+    const decision = authorizeChannelAccess(defaultChannel, identity)
+    if (!decision.allowed) {
+      return forbiddenChannel(
+        c,
+        decision.code ?? 'FORBIDDEN_CHANNEL',
+        decision.message ?? 'Canal não autorizado.',
       )
     }
     target.searchParams.set('channel', defaultChannel)
   }
 
-  target.searchParams.set('isAdmin', isAdmin ? 'true' : 'false')
+  // Identidade vai para o Durable Object via query string: apague sempre o que o
+  // cliente enviou e reescreva apenas com valores derivados de credenciais
+  // verificadas (senão um usuário sem org poderia forjar activeOrganizationId).
+  applyRealtimeIdentityParams(target, identity)
 
   // Zero-Trust: identidade de presença é derivada exclusivamente da credencial verificada
   if (user) {
@@ -138,15 +157,19 @@ realtimeRoutes.post('/:channel/broadcast', requireAuth(), async (c) => {
   const channel = c.req.param('channel')
 
   if (channel.startsWith('_ek_') || channel.startsWith('db:')) {
-    return c.json(
-      {
-        success: false,
-        error: {
-          code: 'FORBIDDEN_CHANNEL',
-          message: 'Transmissão direta em canais de sistema (_ek_*) ou CDC (db:*) é proibida.',
-        },
-      },
-      403,
+    return forbiddenChannel(
+      c,
+      'FORBIDDEN_CHANNEL',
+      'Transmissão direta em canais de sistema (_ek_*) ou CDC (db:*) é proibida.',
+    )
+  }
+
+  const decision = authorizeChannelAccess(channel, channelIdentity(c))
+  if (!decision.allowed) {
+    return forbiddenChannel(
+      c,
+      decision.code ?? 'FORBIDDEN_CHANNEL',
+      decision.message ?? 'Canal não autorizado.',
     )
   }
 
@@ -179,6 +202,14 @@ realtimeRoutes.post('/:channel/broadcast', requireAuth(), async (c) => {
 // Obter usuários na sala / canal (exige autenticação)
 realtimeRoutes.get('/:channel/presence', requireAuth(), async (c) => {
   const channel = c.req.param('channel')
+  const decision = authorizeChannelAccess(channel, channelIdentity(c))
+  if (!decision.allowed) {
+    return forbiddenChannel(
+      c,
+      decision.code ?? 'FORBIDDEN_CHANNEL',
+      decision.message ?? 'Canal não autorizado.',
+    )
+  }
   const bindings = await getBindings()
 
   if (bindings.REALTIME) {

@@ -151,6 +151,7 @@ export const TableDataGrid: React.FC<TableDataGridProps> = ({
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             placeholder={t.database.grid.searchRecords}
+            aria-label={t.database.grid.searchRecords}
             className="w-full h-8 pl-8 pr-2.5 rounded-lg bg-muted/40 border border-border/70 text-xs text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
           />
         </div>
@@ -300,7 +301,7 @@ export const TableDataGrid: React.FC<TableDataGridProps> = ({
                         );
                       })}
                       <TableCell className="px-3 py-2 text-right whitespace-nowrap">
-                        <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                        <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity">
                           {rowId && !isSystemTable && (
                             <>
                               <Button

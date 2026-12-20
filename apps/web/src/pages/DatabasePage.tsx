@@ -24,6 +24,7 @@ import { TableApiSnippets } from '../components/database/TableApiSnippets';
 import { QueryBuilderTab } from '../components/database/QueryBuilderTab';
 import { CreateTableDialog } from '../components/database/CreateTableDialog';
 import { DropTableDialog } from '../components/database/DropTableDialog';
+import { QueryError } from '../components/common/QueryError';
 import type { TablePolicy } from '../types';
 
 const SYSTEM_TABLES = new Set([
@@ -67,17 +68,28 @@ export const DatabasePage: React.FC = () => {
   const [droppingTableName, setDroppingTableName] = useState<string | null>(null);
 
   // Queries
-  const { data: tables = [], refetch: refetchTables, isLoading: _loadingTables } = useTablesQuery();
+  const {
+    data: tables = [],
+    refetch: refetchTables,
+    isLoading: _loadingTables,
+    isError: tablesError,
+  } = useTablesQuery();
   const currentTable = selectedTable || (tables.length > 0 ? tables[0].name : '');
-  const { data: rowsPage, refetch: refetchRows, isLoading: loadingRows } = useTableRowsQuery(
-    currentTable,
-    pageSize,
-    page * pageSize,
-  );
+  const {
+    data: rowsPage,
+    refetch: refetchRows,
+    isLoading: loadingRows,
+    isError: rowsError,
+  } = useTableRowsQuery(currentTable, pageSize, page * pageSize);
   const rows = rowsPage?.rows ?? [];
   const hasMore = rowsPage?.meta?.hasMore ?? false;
   const { data: publicConfig } = usePublicConfigQuery();
-  const { data: rawPolicy, refetch: refetchPolicy } = useTablePolicyQuery(currentTable);
+  const {
+    data: rawPolicy,
+    refetch: refetchPolicy,
+    isLoading: loadingPolicy,
+    isError: policyLoadFailed,
+  } = useTablePolicyQuery(currentTable);
 
   // Se a página atual ficou fora de alcance (ex: linhas excluídas), volta para a última válida
   useEffect(() => {
@@ -137,12 +149,21 @@ export const DatabasePage: React.FC = () => {
   };
 
   const handleDropTable = async (name: string) => {
-    await dropTableMutation.mutateAsync(name);
+    // Troca a seleção ANTES do drop: o onSuccess da mutação limpa o cache de
+    // linhas/política e a tabela não pode continuar montada (refetch em erro).
+    const wasSelected = currentTable === name;
+    const nextTable = tables.find((tbl) => tbl.name !== name)?.name ?? '';
+    if (wasSelected) setSelectedTable(nextTable);
+
+    try {
+      await dropTableMutation.mutateAsync(name);
+    } catch (error) {
+      if (wasSelected) setSelectedTable(name);
+      throw error;
+    }
+
     refetchTables();
     setPage(0);
-    if (selectedTable === name) {
-      setSelectedTable('');
-    }
   };
 
   return (
@@ -205,13 +226,15 @@ export const DatabasePage: React.FC = () => {
                     {t.database.page.protectedSystem}
                   </Badge>
                 ) : (
-                  <Badge
-                    variant={rawPolicy?.rlsEnabled ? 'default' : 'secondary'}
-                    className="text-[10px] gap-1"
-                  >
-                    <Lock className="size-2.5" />
-                    {rawPolicy?.rlsEnabled ? t.database.page.rlsActive : t.database.page.rlsDisabled}
-                  </Badge>
+                  rawPolicy && (
+                    <Badge
+                      variant={rawPolicy.rlsEnabled ? 'default' : 'secondary'}
+                      className="text-[10px] gap-1"
+                    >
+                      <Lock className="size-2.5" />
+                      {rawPolicy.rlsEnabled ? t.database.page.rlsActive : t.database.page.rlsDisabled}
+                    </Badge>
+                  )
                 )}
               </div>
 
@@ -290,30 +313,56 @@ export const DatabasePage: React.FC = () => {
 
             {/* Conteúdo da Sub-aba */}
             <div className="flex-1 p-4 overflow-y-auto">
-              {!currentTable ? (
+              {tablesError ? (
+                <QueryError onRetry={() => refetchTables()} />
+              ) : !currentTable ? (
                 <div className="flex flex-col items-center justify-center h-full text-center p-8">
                   <p className="text-sm font-medium text-muted-foreground">
                     {t.database.page.selectTableHint}
                   </p>
                 </div>
               ) : tableSubTab === 'data' ? (
-                <TableDataGrid
-                  tableName={currentTable}
-                  rows={rows}
-                  isLoading={loadingRows}
-                  onRefresh={refetchRows}
-                  isSystemTable={isCurrentSystemTable}
-                  onInsertRow={handleInsertRow}
-                  onUpdateRow={handleUpdateRow}
-                  onDeleteRow={handleDeleteRow}
-                />
+                rowsError ? (
+                  <QueryError onRetry={() => refetchRows()} />
+                ) : (
+                  <TableDataGrid
+                    tableName={currentTable}
+                    rows={rows}
+                    isLoading={loadingRows}
+                    onRefresh={refetchRows}
+                    isSystemTable={isCurrentSystemTable}
+                    onInsertRow={handleInsertRow}
+                    onUpdateRow={handleUpdateRow}
+                    onDeleteRow={handleDeleteRow}
+                  />
+                )
               ) : tableSubTab === 'rls' ? (
-                <TablePolicyTab
-                  tableName={currentTable}
-                  initialPolicy={rawPolicy}
-                  isSystemTable={isCurrentSystemTable}
-                  onSavePolicy={handleSavePolicy}
-                />
+                policyLoadFailed ? (
+                  <div className="flex flex-col items-center justify-center gap-3 h-full text-center p-8">
+                    <p className="text-sm font-medium text-destructive max-w-md">
+                      {t.database.policy.loadPolicyFailed}
+                    </p>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="text-xs cursor-pointer"
+                      onClick={() => refetchPolicy()}
+                    >
+                      {t.errorBoundary.retry}
+                    </Button>
+                  </div>
+                ) : loadingPolicy ? (
+                  <div className="flex items-center justify-center h-full text-sm text-muted-foreground">
+                    {t.common.loading}
+                  </div>
+                ) : (
+                  <TablePolicyTab
+                    tableName={currentTable}
+                    initialPolicy={rawPolicy}
+                    isSystemTable={isCurrentSystemTable}
+                    onSavePolicy={handleSavePolicy}
+                  />
+                )
               ) : (
                 <TableApiSnippets
                   tableName={currentTable}

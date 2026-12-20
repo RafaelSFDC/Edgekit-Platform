@@ -48,6 +48,42 @@ export interface AppBindings {
   [key: string]: unknown
 }
 
+/**
+ * Bindings e variáveis que o runtime pode entregar ao Worker.
+ * Fonte única para o drift-check: `pnpm check:env` compara esta lista com os
+ * bindings declarados em apps/api/wrangler.jsonc e falha se algo existir lá e
+ * não aqui (binding invisível para o código) ou vice-versa (só aviso).
+ */
+export const APP_BINDING_KEYS = [
+  'ENVIRONMENT',
+  'DB',
+  'STORAGE_BUCKET',
+  'REALTIME',
+  'ASSETS',
+  'BETTER_AUTH_SECRET',
+  'SETUP_TOKEN',
+  'EDGEKIT_ANON_KEY',
+  'EDGEKIT_SERVICE_ROLE_KEY',
+  'EDGEKIT_APP_SECRET',
+  'APP_NAME',
+  'APP_VERSION',
+  'APP_URL',
+  'CLOUDFLARE_PLAN',
+  'ENABLE_FUNCTIONS',
+  'ENABLE_DYNAMIC_WORKERS',
+  'IMAGES',
+  'ENABLE_MCP',
+  'AUTO_MIGRATE',
+  'DATABASE_URL',
+  'LOCAL_STORAGE_PATH',
+  'GOOGLE_CLIENT_ID',
+  'GOOGLE_CLIENT_SECRET',
+  'GITHUB_CLIENT_ID',
+  'GITHUB_CLIENT_SECRET',
+  'SEND_EMAIL',
+  'EMAIL_FROM',
+] as const
+
 let cachedBindingsPromise: Promise<AppBindings> | undefined
 let didLoadLocalEnv = false
 
@@ -102,11 +138,14 @@ async function loadProcessBindings(): Promise<AppBindings> {
   const serviceRoleKey = process.env.EDGEKIT_SERVICE_ROLE_KEY || process.env.EDGEKIT_APP_SECRET
 
   return {
-    // Sem ENVIRONMENT explícito, NODE_ENV=production (deploy Node/self-hosted) conta
-    // como produção; caso contrário, desenvolvimento local.
+    // Fail-closed: só NODE_ENV=development/test explícitos caem em desenvolvimento.
+    // Qualquer outro caso (inclusive ENVIRONMENT ausente em deploy Node) conta
+    // como produção, para que segredos e mensagens de erro não vazem por omissão.
     ENVIRONMENT:
       process.env.ENVIRONMENT ||
-      (process.env.NODE_ENV === 'production' ? 'production' : 'development'),
+      (process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test'
+        ? 'development'
+        : 'production'),
     BETTER_AUTH_SECRET: process.env.BETTER_AUTH_SECRET,
     SETUP_TOKEN: process.env.SETUP_TOKEN,
     EDGEKIT_ANON_KEY: anonKey,

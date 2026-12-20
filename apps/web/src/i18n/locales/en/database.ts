@@ -144,6 +144,8 @@ export const database = {
     keepOneCondition: 'Keep at least one declarative condition.',
     policiesUpdated: 'Security policies for "{table}" updated successfully!',
     savePolicyFailed: 'Failed to save security policies.',
+    loadPolicyFailed:
+      'Could not load this table’s policies. Saving with default values would overwrite the real configuration.',
     systemTableTitle: 'Protected System Table',
     systemTableDescription:
       'System and platform tables have isolation rules built into the authorization engine and their policies cannot be changed manually.',

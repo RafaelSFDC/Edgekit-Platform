@@ -64,6 +64,13 @@
       "when": 1797775186568,
       "tag": "0008_classy_wildside",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1797804607574,
+      "tag": "0009_curved_salo",
+      "breakpoints": true
     }
   ]
 }

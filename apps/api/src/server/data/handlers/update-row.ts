@@ -5,11 +5,13 @@ import { getDatabaseRuntime } from '../../db'
 import {
   columnIssue,
   getTableColumns,
+  normalizeRecordKeys,
   policyAwareError,
   resolveTableAccessWithEngine,
   sanitizeIdentifier,
 } from '../access'
 import { broadcastDatabaseEvent } from '../cdc'
+import { compileDeclarativeCheck } from '../../policies/engine'
 
 // Atualizar registro por ID com Anti-Hijack Guardrail, Policy Engine e CDC Broadcast
 export async function updateRowHandler(c: Context<AppEnv>) {
@@ -24,8 +26,30 @@ export async function updateRowHandler(c: Context<AppEnv>) {
     const access = await resolveTableAccessWithEngine(db, table, c, 'update')
     const isPlatformAdmin = Boolean(access.bypass)
 
-    const body = await c.req.json().catch(() => ({}))
-    const data = { ...body }
+    const rawBody = await c.req.json().catch(() => ({}))
+    if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
+      return c.json(
+        {
+          success: false,
+          error: { code: 'INVALID_RECORD', message: 'O corpo deve ser um objeto JSON de colunas.' },
+        },
+        400,
+      )
+    }
+    const normalized = normalizeRecordKeys(rawBody)
+    if (!normalized.ok) {
+      return c.json(
+        {
+          success: false,
+          error: {
+            code: 'DUPLICATE_COLUMN',
+            message: `A coluna "${normalized.duplicate}" foi enviada mais de uma vez (variações de caixa).`,
+          },
+        },
+        400,
+      )
+    }
+    const data = { ...normalized.record }
     delete data.id
 
     // Anti-Hijacking Guardrail: Não permite que usuários comuns alterem o autor/organização
@@ -60,6 +84,25 @@ export async function updateRowHandler(c: Context<AppEnv>) {
     const whereConditions: SQL[] = [sql`\`id\` = ${id}`]
     if (access.whereCondition) {
       whereConditions.push(access.whereCondition)
+    }
+
+    // WITH CHECK: valida os valores que estão sendo gravados. Colunas alteradas
+    // entram como literais (parâmetros), as demais continuam referenciando a linha.
+    if (access.check) {
+      const checkCondition = compileDeclarativeCheck(access.check, data)
+      if (!checkCondition) {
+        return c.json(
+          {
+            success: false,
+            error: {
+              code: 'FORBIDDEN',
+              message: `Acesso negado: a política de update da tabela "${table}" não pôde ser validada.`,
+            },
+          },
+          403,
+        )
+      }
+      whereConditions.push(checkCondition)
     }
 
     const whereClause = sql.join(whereConditions, sql.raw(' AND '))

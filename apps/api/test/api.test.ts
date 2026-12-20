@@ -525,6 +525,136 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       expect((await clearRes.json() as any).data.customRule).toBeNull()
     })
 
+    it('WITH CHECK: regra declarativa valida a linha NOVA em insert e update', async () => {
+      // Tabela própria para não depender do estado de outras suítes
+      const createTableRes = await app.request('/api/v1/admin/tables', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({
+          name: 'policy_check_items',
+          columns: [
+            { name: 'id', type: 'TEXT', primaryKey: true },
+            { name: 'user_id', type: 'TEXT' },
+            { name: 'title', type: 'TEXT' },
+          ],
+        }),
+      })
+      expect([200, 201]).toContain(createTableRes.status)
+
+      const rule = JSON.stringify({
+        type: 'declarative',
+        operator: 'and',
+        conditions: [
+          { field: 'user_id', op: 'eq', value: '@auth.id' },
+          { field: 'title', op: 'eq', value: 'ok' },
+        ],
+      })
+
+      const policyRes = await app.request('/api/v1/admin/tables/policy_check_items/policy', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({
+          rlsEnabled: true,
+          selectRule: 'public',
+          insertRule: 'custom_sql',
+          updateRule: 'custom_sql',
+          deleteRule: 'disabled',
+          customRule: rule,
+        }),
+      })
+      expect(policyRes.status).toBe(200)
+
+      const anonHeaders = { 'Content-Type': 'application/json', apikey: anonKey }
+
+      // INSERT: chamador anônimo (@auth.id = "") não pode forjar user_id
+      const forgedInsert = await app.request('/api/v1/db/policy_check_items', {
+        method: 'POST',
+        headers: anonHeaders,
+        body: JSON.stringify({ id: 'pc-1', user_id: 'victim', title: 'ok' }),
+      })
+      expect(forgedInsert.status).toBe(403)
+
+      // INSERT: campo exigido pela regra e ausente do payload falha fechado
+      const missingField = await app.request('/api/v1/db/policy_check_items', {
+        method: 'POST',
+        headers: anonHeaders,
+        body: JSON.stringify({ id: 'pc-missing', user_id: '' }),
+      })
+      expect(missingField.status).toBe(403)
+
+      // INSERT válido para o anônimo (user_id vazio e title "ok")
+      const validInsert = await app.request('/api/v1/db/policy_check_items', {
+        method: 'POST',
+        headers: anonHeaders,
+        body: JSON.stringify({ id: 'pc-2', user_id: '', title: 'ok' }),
+      })
+      expect(validInsert.status).toBe(201)
+
+      // UPDATE: a linha antiga passa no USING, mas o novo title viola o WITH CHECK
+      const badUpdate = await app.request('/api/v1/db/policy_check_items/pc-2', {
+        method: 'PATCH',
+        headers: anonHeaders,
+        body: JSON.stringify({ title: 'hacked' }),
+      })
+      expect(badUpdate.status).toBe(404)
+
+      // Confirma que nada foi gravado
+      const serviceClient = createEdgekitClient({
+        url: 'http://localhost',
+        serviceRoleKey,
+        fetch: async (input, init) => {
+          const path = typeof input === 'string' ? new URL(input).pathname + new URL(input).search : input
+          return Promise.resolve(app.request(path as string, init as any)) as unknown as Response
+        },
+      })
+      const stored = await serviceClient
+        .from('policy_check_items')
+        .select('id, title')
+        .eq('id', 'pc-2')
+        .execute()
+      expect((stored.data as any[])[0]?.title).toBe('ok')
+
+      // JSON inválido não pode virar registro vazio
+      const invalidJson = await app.request('/api/v1/db/policy_check_items', {
+        method: 'POST',
+        headers: anonHeaders,
+        body: '{not json',
+      })
+      expect(invalidJson.status).toBe(400)
+      expect((await invalidJson.json() as any).error.code).toBe('INVALID_JSON')
+
+      // Registro vazio é rejeitado explicitamente
+      const emptyRecord = await app.request('/api/v1/db/policy_check_items', {
+        method: 'POST',
+        headers: anonHeaders,
+        body: '{}',
+      })
+      expect(emptyRecord.status).toBe(400)
+      expect((await emptyRecord.json() as any).error.code).toBe('EMPTY_RECORD')
+    })
+
+    afterAll(async () => {
+      // Mantém a suíte hermética: remove a tabela criada pelo teste do WITH CHECK.
+      await app.request('/api/v1/admin/tables/policy_check_items', {
+        method: 'DELETE',
+        headers: { Cookie: adminCookie },
+      })
+    })
+
+    it('credenciais inválidas não viram 500 (sem sessão = anônimo)', async () => {
+      const cases: Array<Record<string, string>> = [
+        { Cookie: 'better-auth.session_token=token-invalido' },
+        { Cookie: 'better-auth.session_token=garbage; ek_d1_bookmark=zzz' },
+        { Authorization: 'Bearer token-invalido' },
+        { apikey: anonKey, Authorization: `Bearer ${anonKey}` },
+      ]
+
+      for (const headers of cases) {
+        const res = await app.request('/api/v1/auth/public-config', { headers })
+        expect(res.status).toBe(200)
+      }
+    })
+
     it('Filtros Avançados: in:, not_in:, is:null, is:not_null', async () => {
       // 1. Cria tabela "tasks" com campos id, title, user_id, status, deleted_at
       await app.request('/api/v1/admin/tables', {

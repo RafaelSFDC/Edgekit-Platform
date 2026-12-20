@@ -72,6 +72,7 @@ export const WebhooksManagerTab: React.FC = () => {
           <input
             type="text"
             placeholder={t.realtime.webhooks.filterPlaceholder}
+            aria-label={t.realtime.webhooks.filterPlaceholder}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="w-full pl-8 pr-3 py-1.5 text-xs bg-muted/40 border border-border/80 rounded-lg text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"

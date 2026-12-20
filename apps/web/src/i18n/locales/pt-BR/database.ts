@@ -144,6 +144,8 @@ export const database = {
     keepOneCondition: 'Mantenha ao menos uma condição declarativa.',
     policiesUpdated: 'Políticas de segurança para "{table}" atualizadas com sucesso!',
     savePolicyFailed: 'Falha ao salvar políticas de segurança.',
+    loadPolicyFailed:
+      'Não foi possível carregar as políticas desta tabela. Salvar com valores padrão sobrescreveria a configuração real.',
     systemTableTitle: 'Tabela de Sistema Protegida',
     systemTableDescription:
       'Tabelas de sistema e da plataforma possuem regras de isolamento embutidas no motor de autorização e não podem ter suas políticas alteradas manualmente.',

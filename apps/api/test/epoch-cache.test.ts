@@ -173,6 +173,63 @@ describe('EpochCache', () => {
     expect(await cache.get('k', async () => 'value')).toBe('value')
     expect(await cache.get('k2', async () => 'value2')).toBe('value2')
   })
+
+  it('deduplica loads concorrentes da mesma chave (single-flight)', async () => {
+    let loads = 0
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const cache = new EpochCache({
+      readEpoch: async () => 1,
+      epochTtlMs: 0,
+      defaultTtlMs: 60_000,
+    })
+    const loader = async () => {
+      loads++
+      await gate
+      return 'v'
+    }
+
+    const first = cache.get('k', loader)
+    const second = cache.get('k', loader)
+    release()
+
+    expect(await Promise.all([first, second])).toEqual(['v', 'v'])
+    expect(loads).toBe(1)
+  })
+
+  it('invalidate durante o load impede novos chamadores de entrarem no load antigo', async () => {
+    let loads = 0
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const cache = new EpochCache({
+      readEpoch: async () => 1,
+      epochTtlMs: 0,
+      defaultTtlMs: 60_000,
+    })
+    const loader = async () => {
+      loads++
+      if (loads === 1) await gate
+      return loads
+    }
+
+    const first = cache.get('k', loader)
+    // Dá tempo do primeiro load registrar o in-flight.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    cache.invalidate('k')
+    const second = cache.get('k', loader)
+
+    release()
+
+    expect(await first).toBe(1)
+    expect(await second).toBe(2)
+    // O load antigo não pode sobrescrever o valor do load novo
+    expect(await cache.get('k', loader)).toBe(2)
+    expect(loads).toBe(2)
+  })
 })
 
 /** Backend fake que serializa como o L2 real (JSON), expondo perda de tipos. */

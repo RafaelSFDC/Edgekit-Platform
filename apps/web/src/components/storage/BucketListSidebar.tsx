@@ -140,6 +140,7 @@ export const BucketListSidebar: React.FC<BucketListSidebarProps> = ({
             value={filterText}
             onChange={(e) => setFilterText(e.target.value)}
             placeholder={t.storage.buckets.filterPlaceholder}
+            aria-label={t.storage.buckets.filterPlaceholder}
             className="w-full h-7.5 pl-8 pr-2.5 rounded-lg bg-muted/50 border border-border/70 text-xs text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
           />
         </div>
@@ -190,7 +191,7 @@ export const BucketListSidebar: React.FC<BucketListSidebarProps> = ({
                     type="button"
                     aria-label={formatMessage(t.storage.buckets.configurePolicies, { name: b.name })}
                     onClick={(e) => handleOpenEdit(b, e)}
-                    className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1 text-muted-foreground hover:text-foreground transition-opacity cursor-pointer rounded-sm hover:bg-muted"
+                    className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 p-1 text-muted-foreground hover:text-foreground transition-opacity cursor-pointer rounded-sm hover:bg-muted"
                   >
                     <Sliders className="size-3" />
                   </button>

@@ -4,6 +4,7 @@ import type { AppEnv } from '../types'
 import type { AppDatabase } from '../db'
 import { SAFE_IDENTIFIER } from '../schemas'
 import { resolveTableAccessWithEngine } from './access'
+import { buildInClause } from './in-clause'
 
 /** Colunas que nunca são devolvidas para chamadores não-admin em relações expandidas. */
 export const SENSITIVE_COLUMNS = new Set([
@@ -139,9 +140,10 @@ export async function expandRelations(
         : sql.raw('*')
 
     try {
-      const whereConditions: SQL[] = [
-        sql`${sql.raw(`\`${targetCol}\``)} IN (${sql.join(ids.map((id) => sql`${id}`), sql.raw(', '))})`,
-      ]
+      const whereConditions: SQL[] = []
+      const idClause = buildInClause(sql.raw(`\`${targetCol}\``), ids)
+      if (!idClause) continue
+      whereConditions.push(idClause)
       if (targetWhereCondition) {
         whereConditions.push(targetWhereCondition)
       }
@@ -163,8 +165,16 @@ export async function expandRelations(
         row.expand[fromCol] = matched
         row[propName] = matched
       }
-    } catch {
-      // Ignora erro caso tabela alvo não esteja disponível
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      // A tabela alvo vem de heurística (coluna *_id): "não existe" é esperado
+      // para colunas que não são FK. Qualquer outro erro não pode ser engolido.
+      if (/no such table|no such column/i.test(message)) {
+        console.warn(`[Relations] Relação "${fromCol}" ignorada na tabela "${table}": ${message}`)
+        continue
+      }
+      console.error(`[Relations] Falha ao expandir "${fromCol}" da tabela "${table}":`, err)
+      throw err
     }
   }
 

@@ -17,6 +17,7 @@ export const core = {
     realtime: 'Realtime (DO)',
     settings: 'Chaves & API',
     quickSearch: 'Busca rápida...',
+    navLabel: 'Navegação principal',
     openApiDocs: 'Documentação OpenAPI',
   },
   overview: {
@@ -133,6 +134,7 @@ export const core = {
   },
   common: {
     loading: 'Carregando...',
+    loadFailed: 'Não foi possível carregar os dados. Tente novamente.',
     success: 'Operação realizada com sucesso!',
     toggleTheme: 'Alternar Tema',
     togglePasswordVisibility: 'Mostrar/ocultar senha',

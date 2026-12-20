@@ -11,6 +11,7 @@ import {
   sanitizeIdentifier,
 } from '../access'
 import { runSelectQuery } from '../sql-exec'
+import { buildInClause } from '../in-clause'
 import type { PolicyEvaluationResult } from '../../policies/engine'
 
 // REST Data API: Consulta dinâmica com filtros avançados, Policy Engine e Expansão de Relações
@@ -109,14 +110,12 @@ export async function selectRowsHandler(c: Context<AppEnv>) {
       whereConditions.push(sql`LOWER(${colIdentifier}) LIKE LOWER(${value.slice(6)})`)
     } else if (value.startsWith('in:')) {
       const items = value.slice(3).split(',').map((s) => s.trim())
-      if (items.length > 0) {
-        whereConditions.push(sql`${colIdentifier} IN (${sql.join(items.map((i) => sql`${i}`), sql.raw(', '))})`)
-      }
+      const inClause = buildInClause(colIdentifier, items)
+      if (inClause) whereConditions.push(inClause)
     } else if (value.startsWith('not_in:')) {
       const items = value.slice(7).split(',').map((s) => s.trim())
-      if (items.length > 0) {
-        whereConditions.push(sql`${colIdentifier} NOT IN (${sql.join(items.map((i) => sql`${i}`), sql.raw(', '))})`)
-      }
+      const notInClause = buildInClause(colIdentifier, items, { negate: true })
+      if (notInClause) whereConditions.push(notInClause)
     } else if (value.startsWith('is:')) {
       const isVal = value.slice(3).toLowerCase()
       if (isVal === 'null') {

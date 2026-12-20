@@ -13,14 +13,23 @@ import { PageHeader } from '@/components/ui/page-header';
 import { BucketListSidebar } from '../components/storage/BucketListSidebar';
 import { FileUploadDropzone } from '../components/storage/FileUploadDropzone';
 import { FileExplorerGrid } from '../components/storage/FileExplorerGrid';
+import { QueryError } from '../components/common/QueryError';
 
 export const StoragePage: React.FC = () => {
   const { t } = useI18n();
   const [selectedBucket, setSelectedBucket] = useState('default');
 
-  const { data: buckets = [], refetch: refetchBuckets } = useStorageBucketsQuery();
-  const { data: files = [], refetch: refetchFiles, isLoading: loadingFiles } =
-    useStorageFilesQuery(selectedBucket);
+  const {
+    data: buckets = [],
+    refetch: refetchBuckets,
+    isError: bucketsError,
+  } = useStorageBucketsQuery();
+  const {
+    data: files = [],
+    refetch: refetchFiles,
+    isLoading: loadingFiles,
+    isError: filesError,
+  } = useStorageFilesQuery(selectedBucket);
 
   const uploadMutation = useUploadFileMutation();
   const deleteMutation = useDeleteFileMutation();
@@ -57,13 +66,17 @@ export const StoragePage: React.FC = () => {
       <div className="grid grid-cols-1 md:grid-cols-4 gap-5 min-h-[550px]">
         {/* Barra Lateral de Buckets R2 */}
         <div className="md:col-span-1 h-full">
-          <BucketListSidebar
-            buckets={buckets}
-            selectedBucket={selectedBucket}
-            onSelectBucket={(name) => setSelectedBucket(name)}
-            onCreateBucket={handleCreateBucket}
-            onUpdateBucket={handleUpdateBucket}
-          />
+          {bucketsError ? (
+            <QueryError onRetry={() => refetchBuckets()} />
+          ) : (
+            <BucketListSidebar
+              buckets={buckets}
+              selectedBucket={selectedBucket}
+              onSelectBucket={(name) => setSelectedBucket(name)}
+              onCreateBucket={handleCreateBucket}
+              onUpdateBucket={handleUpdateBucket}
+            />
+          )}
         </div>
 
         {/* Área de Arquivos e Upload */}
@@ -74,13 +87,17 @@ export const StoragePage: React.FC = () => {
             onUpload={handleUploadFile}
           />
 
-          <FileExplorerGrid
-            bucket={selectedBucket}
-            files={files}
-            isLoading={loadingFiles}
-            onRefresh={refetchFiles}
-            onDeleteFile={handleDeleteFile}
-          />
+          {filesError ? (
+            <QueryError onRetry={() => refetchFiles()} />
+          ) : (
+            <FileExplorerGrid
+              bucket={selectedBucket}
+              files={files}
+              isLoading={loadingFiles}
+              onRefresh={refetchFiles}
+              onDeleteFile={handleDeleteFile}
+            />
+          )}
         </div>
       </div>
     </PageLayout>

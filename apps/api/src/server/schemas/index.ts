@@ -162,3 +162,35 @@ export const TablePolicyUpdateSchema = z.object({
 })
 
 export type TablePolicyUpdateInput = z.infer<typeof TablePolicyUpdateSchema>
+
+/** Regras de acesso a buckets (espelha StorageRule em storage/access.ts). */
+export const StorageRuleSchema = z.enum(['public', 'authenticated', 'owner', 'service_only'])
+
+/** Limite máximo de upload por objeto: acima disso o Worker bufferiza demais. */
+export const MAX_BUCKET_UPLOAD_BYTES = 50 * 1024 * 1024
+
+export const BucketConfigSchema = z.object({
+  isPublic: z.boolean().optional(),
+  allowedMimeTypes: z.array(z.string().trim().min(1).max(255)).max(50).optional(),
+  maxSizeBytes: z.number().int().min(1).max(MAX_BUCKET_UPLOAD_BYTES).optional(),
+  readRule: StorageRuleSchema.optional(),
+  writeRule: StorageRuleSchema.optional(),
+})
+
+export const CreateBucketSchema = BucketConfigSchema.extend({
+  name: z.string().trim().min(1, 'Nome do bucket é obrigatório.').max(63),
+})
+
+export const UpdateBucketSchema = BucketConfigSchema
+
+export type CreateBucketInput = z.infer<typeof CreateBucketSchema>
+export type UpdateBucketInput = z.infer<typeof UpdateBucketSchema>
+
+export const AdminMemberCreateSchema = z.object({
+  name: z.string().trim().min(2, 'O nome deve conter pelo menos 2 caracteres').max(100),
+  email: z.string().trim().toLowerCase().email('E-mail informado é inválido'),
+  password: z.string().min(8, 'A senha deve conter no mínimo 8 caracteres').max(128),
+  role: z.enum(['admin', 'developer', 'viewer']).optional(),
+})
+
+export type AdminMemberCreateInput = z.infer<typeof AdminMemberCreateSchema>

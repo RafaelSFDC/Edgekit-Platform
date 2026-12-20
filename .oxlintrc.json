@@ -56,7 +56,8 @@
       "files": ["apps/api/src/**/*.ts"],
       "rules": {
         "edgekit/no-role-comparison": "error",
-        "edgekit/no-raw-sql-interpolation": "error"
+        "edgekit/no-raw-sql-interpolation": "error",
+        "edgekit/no-unguarded-json-body": "error"
       }
     },
     {

@@ -101,6 +101,8 @@ export const ekStorageObjects = sqliteTable(
     uniqueIndex('uidx_ek_storage_objects_bucket_key').on(table.bucket, table.key),
     index('idx_ek_storage_objects_bucket').on(table.bucket),
     index('idx_ek_storage_objects_user_id').on(table.userId),
+    // Busca por chave sozinha (limpeza de chave legada no delete de arquivo)
+    index('idx_ek_storage_objects_key').on(table.key),
   ],
 )
 
@@ -248,7 +250,11 @@ export const verifications = sqliteTable(
     createdAt: integer('created_at', { mode: 'timestamp' }),
     updatedAt: integer('updated_at', { mode: 'timestamp' }),
   },
-  (table) => [index('idx_verifications_expires_at').on(table.expiresAt)],
+  (table) => [
+    index('idx_verifications_expires_at').on(table.expiresAt),
+    // Coluna de lookup dos fluxos de magic link / OTP / reset
+    index('idx_verifications_identifier').on(table.identifier),
+  ],
 )
 
 export const organizations = sqliteTable('organizations', {
@@ -277,6 +283,8 @@ export const members = sqliteTable(
   (table) => [
     index('idx_members_organization_id').on(table.organizationId),
     index('idx_members_user_id').on(table.userId),
+    // Um usuário só pode ser membro uma vez por organização
+    uniqueIndex('uidx_members_organization_user').on(table.organizationId, table.userId),
   ],
 )
 
@@ -314,7 +322,7 @@ export const twoFactors = sqliteTable(
     createdAt: integer('created_at', { mode: 'timestamp' }),
     updatedAt: integer('updated_at', { mode: 'timestamp' }),
   },
-  (table) => [index('idx_two_factors_user_id').on(table.userId)],
+  (table) => [uniqueIndex('uidx_two_factors_user_id').on(table.userId)],
 )
 
 export const passkeys = sqliteTable(
@@ -336,7 +344,8 @@ export const passkeys = sqliteTable(
   },
   (table) => [
     index('idx_passkeys_user_id').on(table.userId),
-    index('idx_passkeys_credential_id').on(table.credentialID),
+    // Credential ID é único por definição (WebAuthn): duplicata = impersonação
+    uniqueIndex('uidx_passkeys_credential_id').on(table.credentialID),
   ],
 )
 

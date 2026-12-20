@@ -2,11 +2,17 @@ import type { Context } from 'hono'
 import { sql, type SQL } from 'drizzle-orm'
 import type { AppEnv } from '../../types'
 import { getDatabaseRuntime } from '../../db'
-import type { CrudAction } from '../../policies/engine'
+import { ApiError } from '../../errors'
+import {
+  compileDeclarativeCheck,
+  evaluateDeclarativeRecord,
+  type CrudAction,
+} from '../../policies/engine'
 import { BatchMutationsSchema } from '../../schemas'
 import {
   columnIssue,
   getTableColumns,
+  normalizeRecordKeys,
   policyAwareError,
   resolveTableAccessWithEngine,
   sanitizeIdentifier,
@@ -51,12 +57,24 @@ export async function batchMutationsHandler(c: Context<AppEnv>) {
       const validCols = await getTableColumns(db, table)
 
       if (action === 'insert') {
-        const record = { ...op.data }
+        const normalized = normalizeRecordKeys(op.data ?? {})
+        if (!normalized.ok) {
+          throw new ApiError(
+            `A coluna "${normalized.duplicate}" foi enviada mais de uma vez (variações de caixa).`,
+            400,
+            'DUPLICATE_COLUMN',
+          )
+        }
+        const record = { ...normalized.record }
         if (access.injectValues) {
           Object.assign(record, access.injectValues)
         }
         if (!record.id) {
           record.id = crypto.randomUUID()
+        }
+        // {} com dono injetado continua válido; só o id não é registro útil.
+        if (Object.keys(record).every((k) => k === 'id')) {
+          throw new ApiError('Registro vazio para inserção em lote.', 400, 'EMPTY_RECORD')
         }
         const keys = Object.keys(record)
         for (const k of keys) {
@@ -64,6 +82,17 @@ export async function batchMutationsHandler(c: Context<AppEnv>) {
           const issue = columnIssue(validCols, k, table, { column: `Coluna "${k}" não existe na tabela "${table}".` })
           if (issue) {
             return c.json({ success: false, error: issue }, 400)
+          }
+        }
+        // WITH CHECK: a linha nova precisa satisfazer a política.
+        if (access.check) {
+          const verdict = evaluateDeclarativeRecord(access.check, record)
+          if (!verdict.ok) {
+            throw new ApiError(
+              `Acesso negado na tabela "${table}": ${verdict.message}`,
+              403,
+              'FORBIDDEN',
+            )
           }
         }
         const columnsSql = sql.raw(keys.map((k) => `\`${k}\``).join(', '))
@@ -76,11 +105,19 @@ export async function batchMutationsHandler(c: Context<AppEnv>) {
         )
         opsMeta.push({ type: 'insert', table })
       } else if (action === 'update') {
-        const id = op.id || op.data?.id
-        if (!id) {
-          throw new Error('ID é obrigatório para operações de update em lote.')
+        const normalized = normalizeRecordKeys(op.data ?? {})
+        if (!normalized.ok) {
+          throw new ApiError(
+            `A coluna "${normalized.duplicate}" foi enviada mais de uma vez (variações de caixa).`,
+            400,
+            'DUPLICATE_COLUMN',
+          )
         }
-        const data = { ...op.data }
+        const id = op.id || normalized.record.id
+        if (!id) {
+          throw new ApiError('ID é obrigatório para operações de update em lote.', 400, 'INVALID_INPUT')
+        }
+        const data = { ...normalized.record }
         delete data.id
 
         // Anti-Hijacking Guardrail: Não permite que usuários comuns alterem o autor/organização
@@ -95,6 +132,9 @@ export async function batchMutationsHandler(c: Context<AppEnv>) {
         }
 
         const keys = Object.keys(data)
+        if (keys.length === 0) {
+          throw new ApiError('Nenhum campo para atualizar na operação em lote.', 400, 'EMPTY_RECORD')
+        }
         for (const k of keys) {
           sanitizeIdentifier(k)
           const issue = columnIssue(validCols, k, table, { column: `Coluna "${k}" não existe na tabela "${table}".` })
@@ -110,6 +150,18 @@ export async function batchMutationsHandler(c: Context<AppEnv>) {
         if (access.whereCondition) {
           whereConditions.push(access.whereCondition)
         }
+        // WITH CHECK: valida os novos valores gravados pelo update em lote.
+        if (access.check) {
+          const checkCondition = compileDeclarativeCheck(access.check, data)
+          if (!checkCondition) {
+            throw new ApiError(
+              `Acesso negado: a política de update da tabela "${table}" não pôde ser validada.`,
+              403,
+              'FORBIDDEN',
+            )
+          }
+          whereConditions.push(checkCondition)
+        }
         const whereClause = sql.join(whereConditions, sql.raw(' AND '))
         queries.push(
           sql`UPDATE ${sql.raw(`\`${table}\``)} SET ${setClauses} WHERE ${whereClause} RETURNING *`,
@@ -118,7 +170,7 @@ export async function batchMutationsHandler(c: Context<AppEnv>) {
       } else if (action === 'delete') {
         const id = op.id
         if (!id) {
-          throw new Error('ID é obrigatório para operações de delete em lote.')
+          throw new ApiError('ID é obrigatório para operações de delete em lote.', 400, 'INVALID_INPUT')
         }
         const whereConditions = [sql`\`id\` = ${id}`]
         if (access.whereCondition) {

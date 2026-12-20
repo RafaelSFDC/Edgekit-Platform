@@ -9,7 +9,10 @@ interface ThemeContextValue {
   toggleTheme: () => void;
 }
 
-const STORAGE_KEY = 'edgekit_events_theme';
+// Chave única, a mesma lida pelo script pré-paint em index.html.
+// A chave antiga ('edgekit_events_theme') é aceita só na migração.
+const STORAGE_KEY = 'edgekit_platform_theme';
+const LEGACY_STORAGE_KEY = 'edgekit_events_theme';
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
@@ -20,14 +23,20 @@ function getSystemTheme(): 'light' | 'dark' {
   return 'light';
 }
 
-function getInitialTheme(): Theme {
-  if (typeof window !== 'undefined') {
-    const saved = localStorage.getItem(STORAGE_KEY) as Theme | null;
-    if (saved === 'light' || saved === 'dark' || saved === 'system') {
-      return saved;
-    }
+function readStoredTheme(): Theme | null {
+  try {
+    const raw =
+      localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_STORAGE_KEY);
+    return raw === 'light' || raw === 'dark' || raw === 'system' ? raw : null;
+  } catch {
+    // Storage bloqueado (cookies/privacidade): segue o sistema.
+    return null;
   }
-  return 'dark';
+}
+
+function getInitialTheme(): Theme {
+  // Sem preferência salva: segue o sistema (o script pré-paint faz o mesmo).
+  return readStoredTheme() ?? 'system';
 }
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -60,8 +69,10 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const setTheme = useCallback((newTheme: Theme) => {
     setThemeState(newTheme);
-    if (typeof window !== 'undefined') {
+    try {
       localStorage.setItem(STORAGE_KEY, newTheme);
+    } catch {
+      // Storage indisponível: o tema vale para esta sessão.
     }
   }, []);
 

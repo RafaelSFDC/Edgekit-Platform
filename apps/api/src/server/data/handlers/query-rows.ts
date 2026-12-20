@@ -11,6 +11,7 @@ import {
   sanitizeIdentifier,
 } from '../access'
 import { runSelectQuery } from '../sql-exec'
+import { buildInClause } from '../in-clause'
 import type { PolicyEvaluationResult } from '../../policies/engine'
 
 // Endpoint Declarativo Estruturado de Consulta (Zero-Raw SQL no Frontend)
@@ -132,16 +133,14 @@ export async function queryRowsHandler(c: Context<AppEnv>) {
         break
       case 'in': {
         const items = Array.isArray(val) ? val : [val]
-        if (items.length > 0) {
-          whereConditions.push(sql`${colIdentifier} IN (${sql.join(items.map((i) => sql`${i}`), sql.raw(', '))})`)
-        }
+        const inClause = buildInClause(colIdentifier, items)
+        if (inClause) whereConditions.push(inClause)
         break
       }
       case 'not_in': {
         const items = Array.isArray(val) ? val : [val]
-        if (items.length > 0) {
-          whereConditions.push(sql`${colIdentifier} NOT IN (${sql.join(items.map((i) => sql`${i}`), sql.raw(', '))})`)
-        }
+        const notInClause = buildInClause(colIdentifier, items, { negate: true })
+        if (notInClause) whereConditions.push(notInClause)
         break
       }
       case 'is':

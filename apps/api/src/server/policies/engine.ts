@@ -1,6 +1,7 @@
 import { sql, type SQL } from 'drizzle-orm'
 import type { AppVariables } from '../types'
 import type { ekTablePolicies } from '../db/schema'
+import { buildInClause } from '../data/in-clause'
 
 export type TablePolicyRecord = typeof ekTablePolicies.$inferSelect
 
@@ -27,12 +28,25 @@ export interface DeclarativeRule {
   conditions: DeclarativeCondition[]
 }
 
+/** Regra declarativa já resolvida (tokens @auth.* substituídos). */
+export interface DeclarativeCheck {
+  conditions: DeclarativeCondition[]
+  operator: 'and' | 'or'
+}
+
 export interface PolicyEvaluationResult {
   allowed: boolean
   bypass?: boolean
   whereCondition?: SQL
   injectValues?: Record<string, any>
   ownerColumn?: string
+  /**
+   * WITH CHECK: condições que a linha NOVA precisa satisfazer em INSERT/UPDATE.
+   * `whereCondition` (USING) valida a linha existente; `check` valida os valores
+   * que serão gravados. Sem isso, uma regra custom_sql de insert/update só
+   * restringiria a linha antiga (ou nada, no insert).
+   */
+  check?: DeclarativeCheck
   error?: string
 }
 
@@ -51,38 +65,79 @@ const VALID_CONDITION_OPS = new Set([
   'is_not_null',
 ])
 
+/** Substitui os tokens @auth.* pelos valores da sessão atual. */
+function resolveAuthToken(value: any, context: AppVariables): any {
+  if (value === '@auth.id') return context.user?.id || ''
+  if (value === '@auth.role') return context.user?.role || context.role || 'anon'
+  if (value === '@auth.org_id') {
+    return (
+      context.session?.activeOrganizationId ||
+      context.user?.activeOrganizationId ||
+      context.user?.organizationId ||
+      ''
+    )
+  }
+  return value
+}
+
 /**
- * Compila condições declarativas estruturadas em SQL parametrizado seguro.
+ * Valida a forma das condições e resolve os tokens @auth.* uma única vez.
  * Qualquer condição inválida invalida a regra inteira (fail closed): descartá-la
  * silenciosamente enfraqueceria um AND e ampliaria o acesso.
  */
-export function compileDeclarativeConditions(
+export function resolveDeclarativeConditions(
   conditions: DeclarativeCondition[],
-  operator: 'and' | 'or',
   context: AppVariables,
-): SQL | null {
+): DeclarativeCondition[] | null {
   if (!Array.isArray(conditions) || conditions.length === 0) return null
 
-  const clauses: SQL[] = []
-  const authId = context.user?.id || ''
-  const authRole = context.user?.role || context.role || 'anon'
-  const authOrgId =
-    context.session?.activeOrganizationId ||
-    context.user?.activeOrganizationId ||
-    context.user?.organizationId ||
-    ''
-
+  const resolved: DeclarativeCondition[] = []
   for (const cond of conditions) {
     if (!cond || typeof cond !== 'object' || Array.isArray(cond)) return null
     if (typeof cond.field !== 'string' || !SAFE_IDENTIFIER.test(cond.field)) return null
     if (!VALID_CONDITION_OPS.has(cond.op)) return null
+    resolved.push({ ...cond, value: resolveAuthToken(cond.value, context) })
+  }
+  return resolved
+}
 
-    const col = sql.raw(`\`${cond.field}\``)
-    let val = cond.value
+function findOverride(
+  overrides: Record<string, any> | undefined,
+  field: string,
+): { has: boolean; value?: any } {
+  if (!overrides) return { has: false }
+  // Identificadores no SQLite são case-insensitive: "Title" e "title" são a
+  // mesma coluna. Sem isso, um SET com caixa diferente escaparia do check.
+  if (Object.prototype.hasOwnProperty.call(overrides, field)) {
+    return { has: true, value: overrides[field] }
+  }
+  // Identificadores no SQLite são case-insensitive: qualquer variação de caixa
+  // do nome da coluna deve ser reconhecida como o mesmo campo.
+  const target = field.toLowerCase()
+  for (const key of Object.keys(overrides)) {
+    if (key.toLowerCase() === target) {
+      return { has: true, value: overrides[key] }
+    }
+  }
+  return { has: false }
+}
 
-    if (val === '@auth.id') val = authId
-    else if (val === '@auth.role') val = authRole
-    else if (val === '@auth.org_id') val = authOrgId
+/**
+ * Compila condições já resolvidas em SQL parametrizado.
+ * `overrides` (opcional) substitui a referência à coluna pelo valor que será
+ * gravado nela — é assim que o WITH CHECK de UPDATE valida os novos valores.
+ */
+function compileResolvedConditions(
+  conditions: DeclarativeCondition[],
+  operator: 'and' | 'or',
+  overrides?: Record<string, any>,
+): SQL | null {
+  const clauses: SQL[] = []
+
+  for (const cond of conditions) {
+    const override = findOverride(overrides, cond.field)
+    const col = override.has ? sql`${override.value}` : sql.raw(`\`${cond.field}\``)
+    const val = cond.value
 
     switch (cond.op) {
       case 'eq':
@@ -108,9 +163,14 @@ export function compileDeclarativeConditions(
         break
       case 'in': {
         const items = Array.isArray(val) ? val : String(val).split(',').map((s) => s.trim())
-        if (items.length > 0) {
-          clauses.push(sql`${col} IN (${sql.join(items.map((i) => sql`${i}`), sql.raw(', '))})`)
+        // Lista vazia dentro de um AND não pode simplesmente desaparecer: isso
+        // transformaria "tenant = X AND role IN ()" em "tenant = X" (fail-open).
+        if (items.length === 0) {
+          clauses.push(sql.raw('1 = 0'))
+          break
         }
+        const inClause = buildInClause(col, items)
+        if (inClause) clauses.push(inClause)
         break
       }
       case 'is_null':
@@ -125,6 +185,134 @@ export function compileDeclarativeConditions(
   if (clauses.length === 0) return null
   const glue = operator === 'or' ? sql.raw(' OR ') : sql.raw(' AND ')
   return sql`(${sql.join(clauses, glue)})`
+}
+
+/**
+ * Compila condições declarativas estruturadas em SQL parametrizado seguro.
+ * Qualquer condição inválida invalida a regra inteira (fail closed).
+ */
+export function compileDeclarativeConditions(
+  conditions: DeclarativeCondition[],
+  operator: 'and' | 'or',
+  context: AppVariables,
+): SQL | null {
+  const resolved = resolveDeclarativeConditions(conditions, context)
+  if (!resolved) return null
+  return compileResolvedConditions(resolved, operator)
+}
+
+/**
+ * WITH CHECK para UPDATE: compila a condição com os valores que a operação vai
+ * gravar (`newValues`) no lugar das colunas correspondentes. Colunas que não
+ * serão alteradas continuam referenciando a linha existente.
+ */
+export function compileDeclarativeCheck(
+  check: DeclarativeCheck,
+  newValues?: Record<string, any>,
+): SQL | null {
+  return compileResolvedConditions(check.conditions, check.operator, newValues)
+}
+
+function comparable(value: unknown): string | number {
+  if (typeof value === 'boolean') return value ? 1 : 0
+  if (typeof value === 'number') return value
+  if (typeof value === 'object' && value !== null) return JSON.stringify(value) ?? ''
+  if (typeof value === 'string' && value.trim() !== '' && !Number.isNaN(Number(value))) {
+    return Number(value)
+  }
+  return String(value)
+}
+
+function likeToRegExp(pattern: string): RegExp {
+  const escaped = pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const body = escaped.replace(/%/g, '.*').replace(/_/g, '.')
+  return new RegExp(`^${body}$`, 'i')
+}
+
+/**
+ * Avalia uma regra declarativa contra um registro em memória (WITH CHECK de
+ * INSERT, onde a linha nova é conhecida antes do SQL). Espelha a semântica do
+ * compilador SQL, inclusive a lógica de três valores do SQL: qualquer
+ * comparação (exceto IS NULL / IS NOT NULL) envolvendo NULL não é verdadeira.
+ * Campo ausente do payload impede a verificação e a regra falha fechada: o
+ * valor real pode vir de um DEFAULT do banco, que não é visível aqui.
+ */
+export function evaluateDeclarativeRecord(
+  check: DeclarativeCheck,
+  record: Record<string, any>,
+): { ok: true } | { ok: false; message: string } {
+  const results: boolean[] = []
+
+  // Chaves em caixa baixa: o SQLite trata "Title" e "title" como a mesma coluna.
+  const lowerRecord: Record<string, any> = {}
+  for (const [key, value] of Object.entries(record)) {
+    lowerRecord[key.toLowerCase()] = value
+  }
+
+  for (const cond of check.conditions) {
+    const field = cond.field.toLowerCase()
+    if (!Object.prototype.hasOwnProperty.call(lowerRecord, field)) {
+      return {
+        ok: false,
+        message: `a política exige o campo "${cond.field}", que não foi informado na operação.`,
+      }
+    }
+
+    const value = lowerRecord[field]
+    const expected = cond.value
+    let passed = false
+
+    if (cond.op === 'is_null') {
+      passed = value === null || value === undefined
+    } else if (cond.op === 'is_not_null') {
+      passed = value !== null && value !== undefined
+    } else if (value === null || value === undefined) {
+      // Comparação com NULL no SQL nunca é verdadeira.
+      passed = false
+    } else if (cond.op === 'in') {
+      const items = Array.isArray(expected)
+        ? expected
+        : String(expected ?? '').split(',').map((s) => s.trim())
+      passed = items.some(
+        (item) => item !== null && item !== undefined && comparable(item) === comparable(value),
+      )
+    } else if (expected === null || expected === undefined) {
+      passed = false
+    } else {
+      switch (cond.op) {
+        case 'eq':
+          passed = comparable(value) === comparable(expected)
+          break
+        case 'neq':
+          passed = comparable(value) !== comparable(expected)
+          break
+        case 'gt':
+          passed = comparable(value) > comparable(expected)
+          break
+        case 'gte':
+          passed = comparable(value) >= comparable(expected)
+          break
+        case 'lt':
+          passed = comparable(value) < comparable(expected)
+          break
+        case 'lte':
+          passed = comparable(value) <= comparable(expected)
+          break
+        case 'like':
+          passed = likeToRegExp(String(expected)).test(String(value))
+          break
+      }
+    }
+
+    results.push(passed)
+  }
+
+  const ok = check.operator === 'or' ? results.some(Boolean) : results.every(Boolean)
+  if (ok) return { ok: true }
+  return {
+    ok: false,
+    message: 'os valores informados não satisfazem a política de acesso da tabela.',
+  }
 }
 
 /**
@@ -294,13 +482,13 @@ export function evaluateTablePolicy(
       }
     }
 
-    const compiled = compileDeclarativeConditions(
-      parsedRule?.conditions,
-      parsedRule?.operator === 'or' ? 'or' : 'and',
-      context,
-    )
+    const operator = parsedRule?.operator === 'or' ? 'or' : 'and'
+    const resolvedConditions = resolveDeclarativeConditions(parsedRule?.conditions, context)
+    const compiled = resolvedConditions
+      ? compileResolvedConditions(resolvedConditions, operator)
+      : null
 
-    if (!compiled) {
+    if (!compiled || !resolvedConditions) {
       return {
         allowed: false,
         error: `Acesso negado: a regra custom_sql da tabela "${tableName}" não possui condições válidas.`,
@@ -310,6 +498,9 @@ export function evaluateTablePolicy(
     return {
       allowed: true,
       whereCondition: compiled,
+      // WITH CHECK: em insert/update a linha gravada também precisa satisfazer
+      // as condições (USING valida apenas a linha existente).
+      check: { conditions: resolvedConditions, operator },
     }
   }
 

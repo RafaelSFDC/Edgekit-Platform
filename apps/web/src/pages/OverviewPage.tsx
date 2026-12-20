@@ -18,11 +18,12 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { QueryError } from '../components/common/QueryError';
 import { toast } from 'sonner';
 
 export const OverviewPage: React.FC = () => {
   const { t } = useI18n();
-  const { data: stats, isLoading } = useStatsQuery();
+  const { data: stats, isLoading, isError, refetch } = useStatsQuery();
   const [copied, setCopied] = useState(false);
 
   const snippetCode = `import { createEdgekitClient } from '@edgekit/platform-client'
@@ -70,6 +71,8 @@ const { data, error } = await client
           </div>
         }
       />
+
+      {isError && <QueryError onRetry={() => refetch()} />}
 
       {/* Grid de Métricas Principais */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

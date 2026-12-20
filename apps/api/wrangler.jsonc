@@ -65,6 +65,11 @@
   ],
   "vars": {
     "ENVIRONMENT": "production",
+    // URL pública desta instância: usada pelo Better Auth (callbacks/cookies) e
+    // pelas URLs assinadas do storage. Defina a URL real antes do deploy
+    // (ex.: "https://edgekit-platform.SEU-SUBDOMINIO.workers.dev"); `pnpm deploy`
+    // recusa publicar sem ela.
+    // "APP_URL": "https://edgekit-platform.SEU-SUBDOMINIO.workers.dev",
     "CLOUDFLARE_PLAN": "free",
     "ENABLE_FUNCTIONS": "false",
     "ENABLE_DYNAMIC_WORKERS": "false",

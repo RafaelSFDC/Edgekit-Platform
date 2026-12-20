@@ -1,10 +1,12 @@
 import { betterAuth } from 'better-auth'
+import { APIError } from 'better-auth/api'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { bearer, jwt, admin, organization, twoFactor, magicLink, emailOTP } from 'better-auth/plugins'
 import { passkey } from '@better-auth/passkey'
 import { getDatabaseRuntime, schema } from '../db'
 import { getBindings } from '../env'
 import type { AppBindings } from '../env'
+import { isProductionEnvironment } from '../errors'
 import { ensureDefaultKeys } from './keys'
 import { getAuthSecret } from './secrets'
 
@@ -57,6 +59,36 @@ export async function getAuth() {
   const baseUrl = bindings.APP_URL || 'http://localhost:3000'
   const secret = await getAuthSecret()
   const sendAuthEmail = createAuthEmailSender(bindings)
+
+  // Origens de dev só valem quando a instância realmente roda em localhost.
+  // Em produção com APP_URL pública, aceitar localhost permitiria CSRF/callbacks
+  // a partir de uma página local do navegador do operador.
+  const LOCAL_DEV_ORIGINS = [
+    'http://localhost:3000',
+    'http://127.0.0.1:3000',
+    'http://localhost:5173',
+    'http://127.0.0.1:5173',
+  ]
+  // Normaliza para origin: APP_URL pode ter barra final ou caminho, e a
+  // comparação do Better Auth é feita contra o header Origin (sem path).
+  let baseOrigin = baseUrl
+  let baseUrlIsLoopback = true
+  try {
+    const parsed = new URL(baseUrl)
+    baseOrigin = parsed.origin
+    baseUrlIsLoopback = ['localhost', '127.0.0.1', '0.0.0.0', '::1', '[::1]'].includes(
+      parsed.hostname,
+    )
+  } catch {
+    // URL inválida: não bloqueia dev; o deploy:check exige uma APP_URL válida.
+    baseUrlIsLoopback = true
+  }
+  const trustedOrigins = [
+    ...(baseUrlIsLoopback || !isProductionEnvironment(bindings.ENVIRONMENT)
+      ? LOCAL_DEV_ORIGINS
+      : []),
+    baseOrigin,
+  ]
 
   // Garante as chaves de API essenciais no banco de forma segura (uma vez por isolate)
   await ensureDefaultKeysOnce(runtime.db)
@@ -140,12 +172,7 @@ export async function getAuth() {
           }
         : {}),
     },
-    trustedOrigins: [
-      'http://localhost:3000',
-      'http://127.0.0.1:3000',
-      'http://localhost:5173',
-      baseUrl,
-    ],
+    trustedOrigins,
   })
 
   authCache.set(runtime.db as object, auth)
@@ -154,10 +181,21 @@ export async function getAuth() {
 }
 
 export async function getSessionFromHeaders(headers: HeadersInit) {
+  // Falha de configuração (secret ausente, adapter quebrado) deve estourar:
+  // engolir e devolver null rebaixaria todo mundo para "anônimo" silenciosamente.
+  const auth = await getAuth()
   try {
-    const auth = await getAuth()
     return await auth.api.getSession({ headers })
-  } catch {
-    return null
+  } catch (error) {
+    // Credencial inválida/expirada é 4xx do Better Auth: equivale a "sem sessão".
+    if (
+      error instanceof APIError &&
+      typeof error.statusCode === 'number' &&
+      error.statusCode < 500
+    ) {
+      return null
+    }
+    console.error('[Auth] Falha ao resolver a sessão:', error)
+    throw error
   }
 }

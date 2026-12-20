@@ -7,7 +7,7 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { KeyRound, Sparkles, Plus, Webhook } from 'lucide-react';
+import { KeyRound, Sparkles, Plus, Webhook, Eye, EyeOff } from 'lucide-react';
 import { toast } from 'sonner';
 import { useI18n } from '@/i18n/context';
 
@@ -32,6 +32,7 @@ export const CreateWebhookDialog: React.FC<CreateWebhookDialogProps> = ({
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
   const [secret, setSecret] = useState('');
+  const [showSecret, setShowSecret] = useState(false);
   const [selectedPreset, setSelectedPreset] = useState<'all' | 'db_mutations' | 'custom'>('all');
   const [customEvents, setCustomEvents] = useState('db:users:insert, db:users:update');
   const [enabled, setEnabled] = useState(true);
@@ -40,12 +41,22 @@ export const CreateWebhookDialog: React.FC<CreateWebhookDialogProps> = ({
   const [createdSecret, setCreatedSecret] = useState<string | null>(null);
 
   const generateRandomSecret = () => {
+    // Segredo precisa vir de CSPRNG: Math.random é previsível e comprometeria a
+    // assinatura HMAC dos webhooks. Rejection sampling evita viés do módulo.
     const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-    let res = 'whsec_';
-    for (let i = 0; i < 24; i++) {
-      res += chars.charAt(Math.floor(Math.random() * chars.length));
+    const limit = 256 - (256 % chars.length);
+    const out: string[] = [];
+    while (out.length < 24) {
+      const bytes = crypto.getRandomValues(new Uint8Array(32));
+      for (const byte of bytes) {
+        if (byte < limit) {
+          out.push(chars[byte % chars.length]);
+          if (out.length === 24) break;
+        }
+      }
     }
-    setSecret(res);
+    setSecret(`whsec_${out.join('')}`);
+    setShowSecret(true);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -96,7 +107,11 @@ export const CreateWebhookDialog: React.FC<CreateWebhookDialogProps> = ({
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!next) setCreatedSecret(null);
+        if (!next) {
+          setCreatedSecret(null);
+          // O diálogo permanece montado: sem reset, o segredo reabriria visível.
+          setShowSecret(false);
+        }
         onOpenChange(next);
       }}
     >
@@ -195,13 +210,24 @@ export const CreateWebhookDialog: React.FC<CreateWebhookDialogProps> = ({
             <div className="relative">
               <input
                 id="webhook-secret-input"
-                type="text"
+                type={showSecret ? 'text' : 'password'}
                 value={secret}
                 onChange={(e) => setSecret(e.target.value)}
                 placeholder={t.realtime.createWebhook.secretPlaceholder}
-                className="w-full px-3 py-2 pl-8 bg-muted/40 border border-border/80 rounded-lg text-xs font-mono text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
+                autoComplete="off"
+                spellCheck={false}
+                className="w-full px-3 py-2 pl-8 pr-9 bg-muted/40 border border-border/80 rounded-lg text-xs font-mono text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
               />
               <KeyRound className="size-3.5 text-muted-foreground absolute left-2.5 top-2.5" />
+              <button
+                type="button"
+                onClick={() => setShowSecret((v) => !v)}
+                aria-label={t.common.togglePasswordVisibility}
+                aria-pressed={showSecret}
+                className="absolute right-2 top-2 text-muted-foreground hover:text-foreground cursor-pointer rounded focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-primary"
+              >
+                {showSecret ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+              </button>
             </div>
             <p className="text-[11px] text-muted-foreground mt-1">
               {t.realtime.createWebhook.secretHintBefore} <code className="font-mono text-foreground">X-Edgekit-Signature</code> {t.realtime.createWebhook.secretHintAfter}

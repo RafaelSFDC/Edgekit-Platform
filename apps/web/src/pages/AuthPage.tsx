@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { UserListTab } from '../components/auth/UserListTab';
 import { OrganizationsTab } from '../components/auth/OrganizationsTab';
 import { AuthFeaturesTab } from '../components/auth/AuthFeaturesTab';
+import { QueryError } from '../components/common/QueryError';
 
 type AuthActiveTab = 'users' | 'organizations' | 'features';
 
@@ -16,7 +17,7 @@ export const AuthPage: React.FC = () => {
   const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<AuthActiveTab>('users');
 
-  const { data: usersPage, refetch, isLoading } = useTableRowsQuery('users');
+  const { data: usersPage, refetch, isLoading, isError } = useTableRowsQuery('users');
   const users = usersPage?.rows ?? [];
   const { data: publicConfig } = usePublicConfigQuery();
 
@@ -60,13 +61,16 @@ export const AuthPage: React.FC = () => {
         }
       />
 
-      {activeTab === 'users' && (
-        <UserListTab
-          users={users}
-          isLoading={isLoading}
-          onRefresh={refetch}
-        />
-      )}
+      {activeTab === 'users' &&
+        (isError ? (
+          <QueryError onRetry={() => refetch()} />
+        ) : (
+          <UserListTab
+            users={users}
+            isLoading={isLoading}
+            onRefresh={refetch}
+          />
+        ))}
 
       {activeTab === 'organizations' && (
         <OrganizationsTab allUsers={users} />

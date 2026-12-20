@@ -62,28 +62,38 @@ export const TablePolicyTab: React.FC<TablePolicyTabProps> = ({
   const [conditionOperator, setConditionOperator] = useState<'and' | 'or'>('and');
 
   useEffect(() => {
-    if (initialPolicy) {
-      setRlsEnabled(initialPolicy.rlsEnabled ?? true);
-      setSelectRule((initialPolicy.selectRule as PolicyRule) || 'public');
-      setInsertRule((initialPolicy.insertRule as PolicyRule) || 'authenticated');
-      setUpdateRule((initialPolicy.updateRule as PolicyRule) || 'owner');
-      setDeleteRule((initialPolicy.deleteRule as PolicyRule) || 'owner');
-      setOwnerColumn(initialPolicy.ownerColumn || 'user_id');
+    if (!initialPolicy) return
 
-      if (initialPolicy.customRule) {
-        try {
-          const parsed = JSON.parse(initialPolicy.customRule);
-          if (Array.isArray(parsed.conditions) && parsed.conditions.length > 0) {
-            setConditions(parsed.conditions);
-            if (parsed.operator === 'or' || parsed.operator === 'and') {
-              setConditionOperator(parsed.operator);
-            }
-          }
-        } catch {
-          // Mantém condição padrão se não for JSON
+    setRlsEnabled(initialPolicy.rlsEnabled ?? true);
+    setSelectRule((initialPolicy.selectRule as PolicyRule) || 'public');
+    setInsertRule((initialPolicy.insertRule as PolicyRule) || 'authenticated');
+    setUpdateRule((initialPolicy.updateRule as PolicyRule) || 'owner');
+    setDeleteRule((initialPolicy.deleteRule as PolicyRule) || 'owner');
+    setOwnerColumn(initialPolicy.ownerColumn || 'user_id');
+
+    // Sempre reseta as condições: o componente fica montado ao trocar de tabela
+    // e condições da tabela anterior não podem vazar para a próxima.
+    let nextConditions: DeclarativeConditionItem[] = [
+      { field: 'user_id', op: 'eq', value: '@auth.id' },
+    ];
+    let nextOperator: 'and' | 'or' = 'and';
+
+    if (initialPolicy.customRule) {
+      try {
+        const parsed = JSON.parse(initialPolicy.customRule);
+        if (Array.isArray(parsed.conditions) && parsed.conditions.length > 0) {
+          nextConditions = parsed.conditions;
         }
+        if (parsed.operator === 'or' || parsed.operator === 'and') {
+          nextOperator = parsed.operator;
+        }
+      } catch {
+        // Mantém condição padrão se não for JSON
       }
     }
+
+    setConditions(nextConditions);
+    setConditionOperator(nextOperator);
   }, [initialPolicy, tableName]);
 
   const applyPreset = (
@@ -300,13 +310,17 @@ export const TablePolicyTab: React.FC<TablePolicyTabProps> = ({
           </div>
           <div className="flex items-center gap-2">
             <span className="text-xs font-medium text-muted-foreground">{t.database.policy.rlsState}</span>
-            <Badge
-              variant={rlsEnabled ? 'default' : 'secondary'}
-              className="text-xs cursor-pointer select-none"
+            <button
+              type="button"
               onClick={() => setRlsEnabled(!rlsEnabled)}
+              aria-pressed={rlsEnabled}
+              aria-label={`${t.database.policy.rlsState}: ${rlsEnabled ? t.database.policy.rlsOn : t.database.policy.rlsOff}`}
+              className="cursor-pointer rounded select-none focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-primary"
             >
-              {rlsEnabled ? t.database.policy.rlsOn : t.database.policy.rlsOff}
-            </Badge>
+              <Badge variant={rlsEnabled ? 'default' : 'secondary'} className="text-xs pointer-events-none">
+                {rlsEnabled ? t.database.policy.rlsOn : t.database.policy.rlsOff}
+              </Badge>
+            </button>
           </div>
         </div>
 

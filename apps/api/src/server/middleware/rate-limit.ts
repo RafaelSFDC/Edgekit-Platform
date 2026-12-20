@@ -20,7 +20,10 @@ export interface RateLimitOptions {
   onError?: 'open' | 'closed'
   /**
    * Dimensão de identidade:
-   * - 'auto' (padrão): admin > usuário > chave não-anon > IP.
+   * - 'auto' (padrão): admin > usuário > chave não-anon > IP. Os limiters rodam
+   *   ANTES do contexto de identidade (proteção contra credencial forjada), então
+   *   na prática 'auto' resolve para IP; identidade por usuário/chave só existiria
+   *   se um limiter fosse registrado depois do `authContextMiddleware`.
    * - 'ip': sempre por IP (login/setup, onde sessões são baratas de criar).
    */
   identity?: 'auto' | 'ip'

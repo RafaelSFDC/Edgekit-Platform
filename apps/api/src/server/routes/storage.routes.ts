@@ -33,9 +33,11 @@ import {
   transformImage,
 } from '../storage/image-transform'
 import { getBindings } from '../env'
+import { isUniqueConstraintError } from '../db/constraint-errors'
 import { getRequestCaller } from '../auth/caller'
 import { requireAuth, requireAdmin, requireAdminRole } from '../auth/middleware'
-import { publicErrorMessage } from '../errors'
+import { CreateBucketSchema, UpdateBucketSchema } from '../schemas'
+import { publicErrorMessage, ApiError } from '../errors'
 
 export const storageRoutes = new Hono<AppEnv>()
 
@@ -183,13 +185,21 @@ storageRoutes.get('/buckets', requireAdmin(), async (c) => {
 
 // Criar novo bucket
 storageRoutes.post('/buckets', requireAdminRole('admin'), async (c) => {
-  const body = await c.req.json().catch(() => ({}))
-  const { name, isPublic, allowedMimeTypes, maxSizeBytes, readRule, writeRule } = body
-
-  if (!name) {
-    return c.json({ success: false, error: { message: 'Nome do bucket é obrigatório.' } }, 400)
+  const parsed = CreateBucketSchema.safeParse(await c.req.json().catch(() => null))
+  if (!parsed.success) {
+    return c.json(
+      {
+        success: false,
+        error: {
+          code: 'INVALID_BUCKET_CONFIG',
+          message: parsed.error.errors[0]?.message || 'Configuração de bucket inválida.',
+        },
+      },
+      400,
+    )
   }
 
+  const { name, isPublic, allowedMimeTypes, maxSizeBytes, readRule, writeRule } = parsed.data
   const cleanName = name.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_')
   const db = await getDb()
 
@@ -207,23 +217,47 @@ storageRoutes.post('/buckets', requireAdminRole('admin'), async (c) => {
   const newBucket = {
     id: nanoid(),
     name: cleanName,
-    isPublic: Boolean(isPublic),
-    allowedMimeTypes: JSON.stringify(allowedMimeTypes || ['*']),
-    maxSizeBytes: Number(maxSizeBytes) || 10485760,
-    readRule: readRule || (isPublic ? 'public' : 'authenticated'),
-    writeRule: writeRule || 'authenticated',
+    isPublic: isPublic ?? false,
+    allowedMimeTypes: JSON.stringify(allowedMimeTypes ?? ['*']),
+    maxSizeBytes: maxSizeBytes ?? 10485760,
+    readRule: readRule ?? (isPublic ? 'public' : 'authenticated'),
+    writeRule: writeRule ?? 'authenticated',
     createdAt: now,
     updatedAt: now,
   }
 
-  await db.insert(ekStorageBuckets).values(newBucket)
+  try {
+    await db.insert(ekStorageBuckets).values(newBucket)
+  } catch (error) {
+    // Corrida entre a checagem acima e o insert: o nome é único no banco.
+    // Qualquer outra falha (D1 indisponível, etc.) não pode virar 409.
+    if (!isUniqueConstraintError(error)) throw error
+    return c.json(
+      { success: false, error: { code: 'CONFLICT', message: 'Já existe um bucket com este nome.' } },
+      409,
+    )
+  }
   return c.json({ success: true, data: newBucket }, 201)
 })
 
 // Atualizar políticas do bucket
 storageRoutes.put('/buckets/:name', requireAdminRole('admin'), async (c) => {
   const name = c.req.param('name').trim()
-  const body = await c.req.json().catch(() => ({}))
+  const parsed = UpdateBucketSchema.safeParse(await c.req.json().catch(() => null))
+  if (!parsed.success) {
+    return c.json(
+      {
+        success: false,
+        error: {
+          code: 'INVALID_BUCKET_CONFIG',
+          message: parsed.error.errors[0]?.message || 'Configuração de bucket inválida.',
+        },
+      },
+      400,
+    )
+  }
+
+  const body = parsed.data
   const db = await getDb()
 
   const existing = await db
@@ -237,11 +271,13 @@ storageRoutes.put('/buckets/:name', requireAdminRole('admin'), async (c) => {
   }
 
   const updated = {
-    isPublic: body.isPublic !== undefined ? Boolean(body.isPublic) : existing.isPublic,
-    readRule: body.readRule || existing.readRule,
-    writeRule: body.writeRule || existing.writeRule,
-    maxSizeBytes: body.maxSizeBytes !== undefined ? Number(body.maxSizeBytes) : existing.maxSizeBytes,
-    allowedMimeTypes: body.allowedMimeTypes ? JSON.stringify(body.allowedMimeTypes) : existing.allowedMimeTypes,
+    isPublic: body.isPublic !== undefined ? body.isPublic : existing.isPublic,
+    readRule: body.readRule ?? existing.readRule,
+    writeRule: body.writeRule ?? existing.writeRule,
+    maxSizeBytes: body.maxSizeBytes ?? existing.maxSizeBytes,
+    allowedMimeTypes: body.allowedMimeTypes
+      ? JSON.stringify(body.allowedMimeTypes)
+      : existing.allowedMimeTypes,
     updatedAt: new Date(),
   }
 
@@ -481,8 +517,14 @@ storageRoutes.post('/:bucket/upload', requireAuth(), async (c) => {
 storageRoutes.get('/:bucket/file/*', async (c) => {
   const bucket = c.req.param('bucket')
   const url = new URL(c.req.url)
-  const marker = `/storage/${bucket}/file/`
-  const key = decodeStorageKeyPath(url.pathname.slice(url.pathname.indexOf(marker) + marker.length))
+  // Marcador pelo path cru, com o bucket re-codificado: comparar com o bucket
+  // decodificado falhava para nomes percent-encoded, e um bucket chamado "file"
+  // faria o primeiro "/file/" encontrado ser o do próprio bucket.
+  const marker = `/storage/${encodeURIComponent(bucket)}/file/`
+  const markerIndex = url.pathname.indexOf(marker)
+  const key = decodeStorageKeyPath(
+    markerIndex >= 0 ? url.pathname.slice(markerIndex + marker.length) : '',
+  )
 
   const objectMeta = await loadObjectMetadata(bucket, key)
   if (!objectMeta) {
@@ -596,12 +638,30 @@ storageRoutes.get('/:bucket/file/*', async (c) => {
               result.stream.byteLength,
             )
 
-    const transformed = await transformImage(
-      images,
-      input,
-      transformOptions,
-      objectMeta.mimeType || result.mimeType,
-    )
+    let transformed
+    try {
+      transformed = await transformImage(
+        images,
+        input,
+        transformOptions,
+        objectMeta.mimeType || result.mimeType,
+      )
+    } catch (err) {
+      // Erro do binding (imagem corrompida, formato não suportado) é culpa do
+      // arquivo de entrada, não do servidor: 422 em vez de 500.
+      if (err instanceof ApiError) throw err
+      console.error('[Storage] Falha ao transformar imagem:', err)
+      return c.json(
+        {
+          success: false,
+          error: {
+            code: 'IMAGE_TRANSFORM_FAILED',
+            message: 'Não foi possível transformar a imagem (formato inválido ou corrompido).',
+          },
+        },
+        422,
+      )
+    }
 
     return new Response(transformed.body as any, {
       status: 200,
@@ -656,8 +716,11 @@ storageRoutes.get('/:bucket/file/*', async (c) => {
 storageRoutes.delete('/:bucket/file/*', requireAuth(), async (c) => {
   const bucket = c.req.param('bucket')
   const url = new URL(c.req.url)
-  const marker = `/storage/${bucket}/file/`
-  const key = decodeStorageKeyPath(url.pathname.slice(url.pathname.indexOf(marker) + marker.length))
+  const marker = `/storage/${encodeURIComponent(bucket)}/file/`
+  const markerIndex = url.pathname.indexOf(marker)
+  const key = decodeStorageKeyPath(
+    markerIndex >= 0 ? url.pathname.slice(markerIndex + marker.length) : '',
+  )
 
   const objectMeta = await loadObjectMetadata(bucket, key)
   if (!objectMeta) {

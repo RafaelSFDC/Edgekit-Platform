@@ -130,6 +130,29 @@ export function columnIssue(
   return null
 }
 
+/**
+ * Normaliza as chaves do payload para caixa baixa e rejeita colisões.
+ *
+ * O SQLite é case-insensitive para identificadores: `User_ID`, `user_id` e
+ * `USER_ID` são a MESMA coluna. Guardrails que comparam nomes exatos
+ * (anti-hijack, WITH CHECK, `id`) seriam contornados com variação de caixa, e
+ * `{"id": 1, "ID": 2}` geraria um SET ambíguo. Normalizar uma vez na borda
+ * elimina a classe inteira.
+ */
+export function normalizeRecordKeys(
+  record: Record<string, any>,
+): { ok: true; record: Record<string, any> } | { ok: false; duplicate: string } {
+  const normalized: Record<string, any> = {}
+  for (const [key, value] of Object.entries(record)) {
+    const lower = key.toLowerCase()
+    if (Object.prototype.hasOwnProperty.call(normalized, lower)) {
+      return { ok: false, duplicate: key }
+    }
+    normalized[lower] = value
+  }
+  return { ok: true, record: normalized }
+}
+
 export async function resolveTableAccessWithEngine(
   db: AppDatabase,
   table: string,

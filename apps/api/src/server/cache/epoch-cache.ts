@@ -27,6 +27,7 @@ interface CacheEntry {
 
 export class EpochCache {
   #entries = new Map<string, CacheEntry>()
+  #inflight = new Map<string, Promise<unknown>>()
   #localEpoch = -1
   #localEpochExpiresAt = 0
   #generation = 0
@@ -85,6 +86,33 @@ export class EpochCache {
     }
 
     recordCacheMiss()
+
+    // Single-flight: chamadas concorrentes para a mesma chave compartilham um
+    // único loader (evita N leituras idênticas do D1 no mesmo isolate).
+    const inflight = this.#inflight.get(key)
+    if (inflight) {
+      recordCacheHit()
+      return inflight as Promise<T>
+    }
+
+    const promise = this.#load(key, epoch, generation, ttlMs, backend, l2Key, loader)
+    this.#inflight.set(key, promise)
+    try {
+      return await promise
+    } finally {
+      if (this.#inflight.get(key) === promise) this.#inflight.delete(key)
+    }
+  }
+
+  async #load<T>(
+    key: string,
+    epoch: number,
+    generation: number,
+    ttlMs: number,
+    backend: PersistentCache | null | undefined,
+    l2Key: string,
+    loader: () => Promise<T>,
+  ): Promise<T> {
     const value = await loader()
 
     // Se houve invalidate() durante o load, não repopula com dado potencialmente velho
@@ -94,6 +122,11 @@ export class EpochCache {
       if (backend && value !== undefined) {
         try {
           await backend.set(l2Key, { epoch, expiresAt, value }, ttlMs)
+          // invalidate() pode ter apagado esta chave durante o set: sem isso a
+          // entrada antiga ressuscitaria no L2 depois da invalidação.
+          if (generation !== this.#generation && backend.delete) {
+            await backend.delete(l2Key)
+          }
         } catch {
           // Falha de escrita no L2 não afeta a resposta
         }
@@ -107,6 +140,8 @@ export class EpochCache {
   invalidate(key?: string): void {
     if (key) {
       this.#entries.delete(key)
+      // Não deixa novos chamadores entrarem num load iniciado antes da invalidação.
+      this.#inflight.delete(key)
       // Remove também o L2 desta chave: se o bump do epoch falhar, não ressuscita.
       const backend = this.#options.backend
       if (backend?.delete) {
@@ -114,6 +149,7 @@ export class EpochCache {
       }
     } else {
       this.#entries.clear()
+      this.#inflight.clear()
     }
     this.#generation++
     this.#localEpoch = -1

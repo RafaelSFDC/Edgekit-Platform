@@ -141,6 +141,81 @@ function SidebarProvider({
   )
 }
 
+function MobileSidebarDrawer({
+  children,
+  className,
+  onClose,
+  ...props
+}: React.ComponentProps<"div"> & { onClose: () => void }) {
+  const drawerRef = React.useRef<HTMLDivElement>(null)
+
+  React.useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null
+    drawerRef.current?.focus()
+    return () => previous?.focus?.()
+  }, [])
+
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Escape") {
+      event.stopPropagation()
+      onClose()
+      return
+    }
+    if (event.key !== "Tab") return
+    const focusables = drawerRef.current?.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+    )
+    if (!focusables || focusables.length === 0) return
+    const first = focusables[0]
+    const last = focusables[focusables.length - 1]
+    const active = document.activeElement as HTMLElement | null
+    // Foco no container (ou fora do drawer): Shift+Tab escaparia do dialog.
+    if (!active || active === drawerRef.current || !drawerRef.current?.contains(active)) {
+      event.preventDefault()
+      if (event.shiftKey) last.focus()
+      else first.focus()
+      return
+    }
+    if (event.shiftKey && active === first) {
+      event.preventDefault()
+      last.focus()
+    } else if (!event.shiftKey && active === last) {
+      event.preventDefault()
+      first.focus()
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex"
+      role="dialog"
+      aria-modal="true"
+      aria-label={props["aria-label"] ?? "Sidebar"}
+      onKeyDown={handleKeyDown}
+    >
+      {/* Backdrop */}
+      <div
+        className="fixed inset-0 bg-background/80 backdrop-blur-xs transition-opacity"
+        onClick={onClose}
+        aria-hidden="true"
+      />
+      {/* Drawer content */}
+      <div
+        ref={drawerRef}
+        tabIndex={-1}
+        data-mobile="true"
+        className={cn(
+          "relative flex h-full w-[var(--sidebar-width)] max-w-[85vw] flex-col border-r border-border bg-card text-foreground shadow-2xl z-50 outline-hidden",
+          className
+        )}
+        {...props}
+      >
+        {children}
+      </div>
+    </div>
+  )
+}
+
 function Sidebar({
   side = "left",
   variant = "sidebar",
@@ -172,24 +247,13 @@ function Sidebar({
   if (isMobile) {
     if (!openMobile) return null
     return (
-      <div className="fixed inset-0 z-50 flex">
-        {/* Backdrop */}
-        <div
-          className="fixed inset-0 bg-background/80 backdrop-blur-xs transition-opacity"
-          onClick={() => setOpenMobile(false)}
-        />
-        {/* Drawer content */}
-        <div
-          data-mobile="true"
-          className={cn(
-            "relative flex h-full w-[var(--sidebar-width)] max-w-[85vw] flex-col border-r border-border bg-card text-foreground shadow-2xl z-50",
-            className
-          )}
-          {...props}
-        >
-          {children}
-        </div>
-      </div>
+      <MobileSidebarDrawer
+        onClose={() => setOpenMobile(false)}
+        className={className}
+        {...props}
+      >
+        {children}
+      </MobileSidebarDrawer>
     )
   }
 

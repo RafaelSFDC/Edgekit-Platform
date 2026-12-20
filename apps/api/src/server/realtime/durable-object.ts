@@ -1,4 +1,5 @@
 import { DurableObject } from 'cloudflare:workers'
+import { authorizeChannelAccess } from './access'
 
 export interface RealtimeMessage {
   id: string
@@ -16,6 +17,7 @@ export interface WebSocketAttachment {
   channels: string[]
   connectedAt: number
   isAdmin?: boolean
+  activeOrganizationId?: string
   msgWindowStart?: number
   msgCount?: number
 }
@@ -46,13 +48,14 @@ export class RealtimeDurableObject extends DurableObject {
       const userId = url.searchParams.get('userId') || `anon_${crypto.randomUUID().slice(0, 8)}`
       const userName = url.searchParams.get('userName') || 'Anônimo'
       const isAdmin = url.searchParams.get('isAdmin') === 'true'
+      const activeOrganizationId = url.searchParams.get('activeOrganizationId') || undefined
       const initialChannel = url.searchParams.get('channel')
 
       const initialChannels: string[] = []
       if (initialChannel && initialChannel.trim()) {
         const clean = initialChannel.trim()
-        const isRestricted = clean.startsWith('_ek_') || clean.startsWith('db:')
-        if (!isRestricted || isAdmin) {
+        const decision = authorizeChannelAccess(clean, { userId, isAdmin, activeOrganizationId })
+        if (decision.allowed) {
           initialChannels.push(clean)
         }
       }
@@ -64,6 +67,7 @@ export class RealtimeDurableObject extends DurableObject {
         channels: initialChannels,
         connectedAt: Date.now(),
         isAdmin,
+        activeOrganizationId,
       }
 
       // Aceita WebSocket no contexto de hibernação da Cloudflare.
@@ -88,7 +92,15 @@ export class RealtimeDurableObject extends DurableObject {
 
     // 2. Endpoint HTTP interno para broadcast disparado pelo backend (ex: CDC e Webhooks)
     if (request.method === 'POST' && url.pathname.endsWith('/broadcast')) {
-      const body = (await request.json()) as RealtimeMessage
+      let body: RealtimeMessage
+      try {
+        body = (await request.json()) as RealtimeMessage
+      } catch {
+        return Response.json({ success: false, error: 'INVALID_JSON' }, { status: 400 })
+      }
+      if (!body || typeof body.channel !== 'string' || !body.channel.trim()) {
+        return Response.json({ success: false, error: 'INVALID_CHANNEL' }, { status: 400 })
+      }
       const delivered = this.broadcast(body.channel, body)
       return Response.json({ success: true, delivered })
     }
@@ -166,12 +178,16 @@ export class RealtimeDurableObject extends DurableObject {
         const channelToSub = parsed.channel
         if (channelToSub && typeof channelToSub === 'string') {
           const cleanChannel = channelToSub.trim()
-          const isRestricted = cleanChannel.startsWith('_ek_') || cleanChannel.startsWith('db:')
-          if (isRestricted && !session.isAdmin) {
+          const decision = authorizeChannelAccess(cleanChannel, {
+            userId: session.userId,
+            isAdmin: session.isAdmin,
+            activeOrganizationId: session.activeOrganizationId,
+          })
+          if (!decision.allowed) {
             ws.send(
               JSON.stringify({
-                error: 'FORBIDDEN_CHANNEL',
-                message: 'Assinatura em canais do sistema (_ek_*) ou CDC (db:*) é restrita a administradores e service_role.',
+                error: decision.code ?? 'FORBIDDEN_CHANNEL',
+                message: decision.message ?? 'Canal não autorizado.',
                 channel: cleanChannel,
               }),
             )
@@ -250,6 +266,24 @@ export class RealtimeDurableObject extends DurableObject {
       }
 
       if (parsed.event) {
+        // Canais privados (user:/org:) não podem receber broadcast de terceiros,
+        // mesmo que o cliente tente publicar sem se inscrever.
+        const broadcastDecision = authorizeChannelAccess(targetChannel, {
+          userId: session.userId,
+          isAdmin: session.isAdmin,
+          activeOrganizationId: session.activeOrganizationId,
+        })
+        if (!broadcastDecision.allowed) {
+          ws.send(
+            JSON.stringify({
+              error: broadcastDecision.code ?? 'FORBIDDEN_BROADCAST',
+              message: broadcastDecision.message ?? 'Canal não autorizado.',
+              channel: targetChannel,
+            }),
+          )
+          return
+        }
+
         this.broadcast(targetChannel, {
           id: crypto.randomUUID(),
           channel: targetChannel,

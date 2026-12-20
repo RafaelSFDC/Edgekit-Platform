@@ -227,12 +227,13 @@ export const LoginPage: React.FC = () => {
               {mode === 'credentials' ? (
                 <>
                   <div>
-                    <label className="block text-xs font-medium text-foreground mb-1.5">
+                    <label htmlFor="login-email" className="block text-xs font-medium text-foreground mb-1.5">
                       {t.login.emailLabel}
                     </label>
                     <div className="relative flex items-center">
                       <Mail className="absolute left-2.5 size-3.5 text-muted-foreground pointer-events-none" />
                       <input
+                        id="login-email"
                         type="email"
                         value={email}
                         onChange={(e) => {
@@ -247,12 +248,13 @@ export const LoginPage: React.FC = () => {
                   </div>
 
                   <div>
-                    <label className="block text-xs font-medium text-foreground mb-1.5">
+                    <label htmlFor="login-password" className="block text-xs font-medium text-foreground mb-1.5">
                       {t.login.passwordLabel}
                     </label>
                     <div className="relative flex items-center">
                       <Lock className="absolute left-2.5 size-3.5 text-muted-foreground pointer-events-none" />
                       <input
+                        id="login-password"
                         type={showPassword ? 'text' : 'password'}
                         value={password}
                         onChange={(e) => {
@@ -267,8 +269,7 @@ export const LoginPage: React.FC = () => {
                         type="button"
                         aria-label={t.common.togglePasswordVisibility}
                         onClick={() => setShowPassword(!showPassword)}
-                        tabIndex={-1}
-                        className="absolute right-2.5 text-muted-foreground hover:text-foreground cursor-pointer focus:outline-hidden"
+                        className="absolute right-2.5 text-muted-foreground hover:text-foreground cursor-pointer rounded focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-primary"
                       >
                         {showPassword ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
                       </button>
@@ -277,12 +278,13 @@ export const LoginPage: React.FC = () => {
                 </>
               ) : (
                 <div>
-                  <label className="block text-xs font-medium text-foreground mb-1.5">
+                  <label htmlFor="login-api-key" className="block text-xs font-medium text-foreground mb-1.5">
                     {t.login.apiKeyLabel}
                   </label>
                   <div className="relative flex items-center">
                     <KeyRound className="absolute left-2.5 size-3.5 text-muted-foreground pointer-events-none" />
                     <input
+                      id="login-api-key"
                       type={showPassword ? 'text' : 'password'}
                       value={passkey}
                       onChange={(e) => {
@@ -297,8 +299,7 @@ export const LoginPage: React.FC = () => {
                       type="button"
                       aria-label={t.common.togglePasswordVisibility}
                       onClick={() => setShowPassword(!showPassword)}
-                      tabIndex={-1}
-                      className="absolute right-2.5 text-muted-foreground hover:text-foreground cursor-pointer focus:outline-hidden"
+                      className="absolute right-2.5 text-muted-foreground hover:text-foreground cursor-pointer rounded focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-primary"
                     >
                       {showPassword ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
                     </button>

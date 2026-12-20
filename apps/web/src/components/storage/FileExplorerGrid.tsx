@@ -110,6 +110,7 @@ export const FileExplorerGrid: React.FC<FileExplorerGridProps> = ({
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             placeholder={t.storage.explorer.searchPlaceholder}
+            aria-label={t.storage.explorer.searchPlaceholder}
             className="w-full h-8 pl-8 pr-2.5 rounded-lg bg-muted/40 border border-border/70 text-xs text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-1 focus:ring-primary font-mono"
           />
         </div>
@@ -225,7 +226,7 @@ export const FileExplorerGrid: React.FC<FileExplorerGridProps> = ({
                       </td>
 
                       <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
-                        <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                        <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity">
                           {/* Copiar URL direta */}
                           <Button
                             variant="ghost"
@@ -252,16 +253,16 @@ export const FileExplorerGrid: React.FC<FileExplorerGridProps> = ({
                             <KeyRound className="size-3.5" />
                           </Button>
 
-                          {/* Download / Ver */}
-                          <a href={directUrl} target="_blank" rel="noreferrer">
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="size-7 text-muted-foreground hover:text-foreground cursor-pointer"
-                              title={t.storage.explorer.download}
-                            >
-                              <Download className="size-3.5" />
-                            </Button>
+                          {/* Download / Ver (um único elemento interativo) */}
+                          <a
+                            href={directUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            title={t.storage.explorer.download}
+                            aria-label={t.storage.explorer.download}
+                            className="inline-flex items-center justify-center size-7 rounded-md text-muted-foreground hover:text-foreground hover:bg-accent transition-colors cursor-pointer"
+                          >
+                            <Download className="size-3.5" />
                           </a>
 
                           {/* Excluir */}

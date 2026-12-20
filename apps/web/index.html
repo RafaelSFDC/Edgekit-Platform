@@ -11,9 +11,19 @@
     <script>
       (function() {
         try {
-          var saved = localStorage.getItem('edgekit_platform_theme') || localStorage.getItem('edgekit_events_theme');
+          var valid = function (v) {
+            return v === 'light' || v === 'dark' || v === 'system' ? v : null;
+          };
+          var platform = valid(localStorage.getItem('edgekit_platform_theme'));
+          var legacy = valid(localStorage.getItem('edgekit_events_theme'));
+          var saved = platform || legacy;
+          // Migra a preferência da chave antiga para a única chave usada hoje.
+          // Em try próprio: falha de quota não pode impedir de aplicar o tema.
+          if (!platform && legacy) {
+            try { localStorage.setItem('edgekit_platform_theme', legacy); } catch (e) {}
+          }
           var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-          var theme = saved || 'dark';
+          var theme = saved || 'system';
           var isDark = theme === 'dark' || (theme === 'system' && prefersDark);
           if (isDark) {
             document.documentElement.classList.add('dark');

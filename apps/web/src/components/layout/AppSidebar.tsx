@@ -28,7 +28,7 @@ import { cn } from '@/lib/utils';
 
 export const AppSidebar: React.FC = () => {
   const { t } = useI18n();
-  const { state, toggleSidebar } = useSidebar();
+  const { state, toggleSidebar, isMobile, setOpenMobile } = useSidebar();
   const [searchQuery, setSearchQuery] = useState('');
 
   const { data: stats } = useStatsQuery();
@@ -82,7 +82,7 @@ export const AppSidebar: React.FC = () => {
   ];
 
   return (
-    <Sidebar collapsible="icon" className="select-none">
+      <Sidebar collapsible="icon" className="select-none" aria-label={t.sidebar.navLabel}>
       {/* 1. Barra de Busca Rápida Estilo Cloudflare (Ctrl + K) */}
       <SidebarHeader className="border-b border-border/50 pb-2">
         {!isCollapsed ? (
@@ -93,6 +93,7 @@ export const AppSidebar: React.FC = () => {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={t.sidebar.quickSearch}
+              aria-label={t.sidebar.quickSearch}
               className="w-full h-8 pl-8 pr-12 rounded-md bg-muted/50 border border-border/80 text-xs text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-1 focus:ring-primary focus:border-primary transition-all"
             />
             <kbd className="absolute right-2 px-1.5 py-0.5 text-[10px] font-mono text-muted-foreground bg-card border border-border/70 rounded">
@@ -133,6 +134,10 @@ export const AppSidebar: React.FC = () => {
                 >
                   <Link
                     to={item.to}
+                    onClick={() => {
+                      // No mobile o menu é um drawer sobre a página: fechar ao navegar.
+                      if (isMobile) setOpenMobile(false);
+                    }}
                     className={cn(
                       'flex items-center gap-2.5',
                       isCollapsed && 'size-8 justify-center p-0'

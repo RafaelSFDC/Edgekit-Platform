@@ -5,6 +5,7 @@ import { nanoid } from 'nanoid'
 import { setCookie, deleteCookie, getCookie } from 'hono/cookie'
 import type { AppEnv } from '../../types'
 import { getDb } from '../../db'
+import { isUniqueConstraintError } from '../../db/constraint-errors'
 import { ekAdmins, ekAdminSessions } from '../../db/schema'
 import { getBindings } from '../../env'
 import { requireAdmin } from '../../auth/middleware'
@@ -22,7 +23,7 @@ import {
 import { ensureDefaultKeys, validateApiKey } from '../../auth/keys'
 import { timingSafeEqualString } from '../../auth/timing'
 import { recordAudit } from '../../auth/audit'
-import { AdminSetupSchema, AdminLoginSchema } from '../../schemas'
+import { AdminSetupSchema, AdminLoginSchema, AdminMemberCreateSchema } from '../../schemas'
 import { invalidateTableColumnsCache } from '../../data/access'
 import { isProductionEnvironment } from '../../errors'
 
@@ -474,18 +475,23 @@ authRoutes.post('/members', requireAdmin(), async (c) => {
     )
   }
 
-  const body = await c.req.json().catch(() => ({}))
-  const { name, email, password, role } = body
-
-  if (!name || !email || !password) {
+  const parsed = AdminMemberCreateSchema.safeParse(await c.req.json().catch(() => null))
+  if (!parsed.success) {
     return c.json(
-      { success: false, error: { message: 'Nome, e-mail e senha inicial são obrigatórios.' } },
+      {
+        success: false,
+        error: {
+          code: 'INVALID_MEMBER_INPUT',
+          message: parsed.error.errors[0]?.message || 'Dados do membro inválidos.',
+        },
+      },
       400,
     )
   }
 
+  const { name, email, password, role } = parsed.data
   const db = await getDb()
-  const existing = await db.select().from(ekAdmins).where(eq(ekAdmins.email, email.trim().toLowerCase())).get()
+  const existing = await db.select().from(ekAdmins).where(eq(ekAdmins.email, email)).get()
   if (existing) {
     return c.json(
       { success: false, error: { message: 'Já existe um membro cadastrado com este e-mail.' } },
@@ -493,28 +499,37 @@ authRoutes.post('/members', requireAdmin(), async (c) => {
     )
   }
 
-  const allowedRoles = ['admin', 'developer', 'viewer']
-  const assignedRole = allowedRoles.includes(role) ? role : 'developer'
+  const assignedRole = role ?? 'developer'
 
   const passwordHash = await hashPassword(password)
   const id = nanoid()
   const now = new Date()
 
-  await db.insert(ekAdmins).values({
-    id,
-    name: name.trim(),
-    email: email.trim().toLowerCase(),
-    password: passwordHash,
-    role: assignedRole,
-    createdAt: now,
-    updatedAt: now,
-  })
+  try {
+    await db.insert(ekAdmins).values({
+      id,
+      name,
+      email,
+      password: passwordHash,
+      role: assignedRole,
+      createdAt: now,
+      updatedAt: now,
+    })
+  } catch (error) {
+    // Corrida entre a checagem e o insert: e-mail é único em _ek_admins.
+    // Outras falhas (D1 indisponível, etc.) não podem virar 409.
+    if (!isUniqueConstraintError(error)) throw error
+    return c.json(
+      { success: false, error: { code: 'CONFLICT', message: 'Já existe um membro cadastrado com este e-mail.' } },
+      409,
+    )
+  }
 
   return c.json(
     {
       success: true,
       message: 'Membro adicionado com sucesso!',
-      data: { id, name: name.trim(), email: email.trim().toLowerCase(), role: assignedRole },
+      data: { id, name, email, role: assignedRole },
     },
     201,
   )

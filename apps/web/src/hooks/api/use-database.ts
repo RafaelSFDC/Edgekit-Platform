@@ -52,13 +52,17 @@ export function useDropTableMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (tableName: string) => dropTable(tableName),
-    onSuccess: () => {
+    onSuccess: (_, tableName) => {
       queryClient.invalidateQueries({
         queryKey: queryKeys.database.tables(),
       });
       queryClient.invalidateQueries({
         queryKey: queryKeys.stats.detail(),
       });
+      // refetchOnMount está desligado: invalidar não basta, o cache antigo da
+      // tabela removida continuaria sendo exibido. Remover de fato.
+      queryClient.removeQueries({ queryKey: ['database', 'rows', tableName] });
+      queryClient.removeQueries({ queryKey: ['database', 'policy', tableName] });
     },
   });
 }
