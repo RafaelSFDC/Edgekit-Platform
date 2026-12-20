@@ -112,3 +112,19 @@ Toda operação de mutação executada com sucesso via Data API (`INSERT`, `UPDA
 No painel de controle (Database Studio), existe um executor direto de queries SQL. Para garantir integridade total do sistema:
 * Comandos de mutação direta (`INSERT`, `UPDATE`, `DELETE`, `DROP`, `ALTER`) contra `_ek_admins`, `_ek_admin_sessions` e `_ek_api_keys` são **interceptados e rejeitados no backend com HTTP 403**.
 * O gerenciamento dessas tabelas deve ser feito exclusivamente pelas rotas dedicadas da API administrativa.
+
+---
+
+## 7. Retenção de Dados Operacionais
+
+O Cron Trigger diário (`triggers.crons` em `wrangler.jsonc`, 03:00 UTC) executa `pruneExpiredData()` (`apps/api/src/server/maintenance/retention.ts`) no handler `scheduled` do Worker:
+
+| Dado | Retenção |
+| :--- | :--- |
+| `_ek_audit_logs` | 90 dias |
+| `_ek_webhook_deliveries` | 30 dias |
+| `_ek_rate_limits` (janelas) | 24 horas |
+| `_ek_admin_sessions`, `sessions`, `verifications` | Somente expiradas |
+
+A política é ajustável sem deploy pelas vars `AUDIT_LOG_RETENTION_DAYS`, `WEBHOOK_DELIVERY_RETENTION_DAYS` e `RATE_LIMIT_RETENTION_HOURS` (valores `0` desativam a poda da categoria; padrões acima). Cada DELETE roda em lotes de 500 linhas com teto por execução, então um backlog grande é drenado ao longo de vários crons sem estourar o tempo do Worker. A execução é idempotente.
+As colunas de corte (`created_at`, `window_start`, `expires_at`) já são indexadas (`idx_ek_audit_logs_created_at`, `idx_ek_webhook_deliveries_created_at`, `idx_ek_rate_limits_window_start`) e a migração `0008` acrescenta `idx_sessions_expires_at`, `idx_ek_admin_sessions_expires_at` e `idx_verifications_expires_at` para a poda de sessões/verificações. A mesma migração adiciona índices para consultas de autenticação: `idx_accounts_provider_account` (OAuth), `idx_two_factors_user_id` e `idx_invitations_organization_id`.

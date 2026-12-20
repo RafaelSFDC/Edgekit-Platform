@@ -316,4 +316,13 @@ CREATE INDEX \`idx_ek_webhook_deliveries_created_at\` ON \`_ek_webhook_deliverie
     sql: `DROP INDEX IF EXISTS \`_ek_storage_objects_key_unique\`;--> statement-breakpoint
 CREATE UNIQUE INDEX \`uidx_ek_storage_objects_bucket_key\` ON \`_ek_storage_objects\` (\`bucket\`,\`key\`);`,
   },
+  {
+    tag: "0008_classy_wildside",
+    sql: `CREATE INDEX \`idx_accounts_provider_account\` ON \`accounts\` (\`provider_id\`,\`account_id\`);--> statement-breakpoint
+CREATE INDEX \`idx_ek_admin_sessions_expires_at\` ON \`_ek_admin_sessions\` (\`expires_at\`);--> statement-breakpoint
+CREATE INDEX \`idx_invitations_organization_id\` ON \`invitations\` (\`organization_id\`);--> statement-breakpoint
+CREATE INDEX \`idx_sessions_expires_at\` ON \`sessions\` (\`expires_at\`);--> statement-breakpoint
+CREATE INDEX \`idx_two_factors_user_id\` ON \`two_factors\` (\`user_id\`);--> statement-breakpoint
+CREATE INDEX \`idx_verifications_expires_at\` ON \`verifications\` (\`expires_at\`);`,
+  },
 ]

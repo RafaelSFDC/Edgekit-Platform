@@ -30,6 +30,7 @@ export const ekAdminSessions = sqliteTable(
   },
   (table) => [
     index('idx_ek_admin_sessions_admin_id').on(table.adminId),
+    index('idx_ek_admin_sessions_expires_at').on(table.expiresAt),
   ],
 )
 
@@ -208,6 +209,7 @@ export const sessions = sqliteTable(
   },
   (table) => [
     index('idx_sessions_user_id').on(table.userId),
+    index('idx_sessions_expires_at').on(table.expiresAt),
   ],
 )
 
@@ -232,17 +234,22 @@ export const accounts = sqliteTable(
   },
   (table) => [
     index('idx_accounts_user_id').on(table.userId),
+    index('idx_accounts_provider_account').on(table.providerId, table.accountId),
   ],
 )
 
-export const verifications = sqliteTable('verifications', {
-  id: text('id').primaryKey(),
-  identifier: text('identifier').notNull(),
-  value: text('value').notNull(),
-  expiresAt: integer('expires_at', { mode: 'timestamp' }).notNull(),
-  createdAt: integer('created_at', { mode: 'timestamp' }),
-  updatedAt: integer('updated_at', { mode: 'timestamp' }),
-})
+export const verifications = sqliteTable(
+  'verifications',
+  {
+    id: text('id').primaryKey(),
+    identifier: text('identifier').notNull(),
+    value: text('value').notNull(),
+    expiresAt: integer('expires_at', { mode: 'timestamp' }).notNull(),
+    createdAt: integer('created_at', { mode: 'timestamp' }),
+    updatedAt: integer('updated_at', { mode: 'timestamp' }),
+  },
+  (table) => [index('idx_verifications_expires_at').on(table.expiresAt)],
+)
 
 export const organizations = sqliteTable('organizations', {
   id: text('id').primaryKey(),
@@ -273,34 +280,42 @@ export const members = sqliteTable(
   ],
 )
 
-export const invitations = sqliteTable('invitations', {
-  id: text('id').primaryKey(),
-  organizationId: text('organization_id')
-    .notNull()
-    .references(() => organizations.id, { onDelete: 'cascade' }),
-  email: text('email').notNull(),
-  role: text('role').default('member'),
-  status: text('status').notNull().default('pending'),
-  expiresAt: integer('expires_at', { mode: 'timestamp' }).notNull(),
-  inviterId: text('inviter_id')
-    .notNull()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  createdAt: integer('created_at', { mode: 'timestamp' }),
-})
+export const invitations = sqliteTable(
+  'invitations',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    email: text('email').notNull(),
+    role: text('role').default('member'),
+    status: text('status').notNull().default('pending'),
+    expiresAt: integer('expires_at', { mode: 'timestamp' }).notNull(),
+    inviterId: text('inviter_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: integer('created_at', { mode: 'timestamp' }),
+  },
+  (table) => [index('idx_invitations_organization_id').on(table.organizationId)],
+)
 
-export const twoFactors = sqliteTable('two_factors', {
-  id: text('id').primaryKey(),
-  secret: text('secret').notNull(),
-  backupCodes: text('backup_codes').notNull(),
-  userId: text('user_id')
-    .notNull()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  verified: integer('verified', { mode: 'boolean' }).default(true),
-  failedVerificationCount: integer('failed_verification_count').default(0),
-  lockedUntil: integer('locked_until', { mode: 'timestamp' }),
-  createdAt: integer('created_at', { mode: 'timestamp' }),
-  updatedAt: integer('updated_at', { mode: 'timestamp' }),
-})
+export const twoFactors = sqliteTable(
+  'two_factors',
+  {
+    id: text('id').primaryKey(),
+    secret: text('secret').notNull(),
+    backupCodes: text('backup_codes').notNull(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    verified: integer('verified', { mode: 'boolean' }).default(true),
+    failedVerificationCount: integer('failed_verification_count').default(0),
+    lockedUntil: integer('locked_until', { mode: 'timestamp' }),
+    createdAt: integer('created_at', { mode: 'timestamp' }),
+    updatedAt: integer('updated_at', { mode: 'timestamp' }),
+  },
+  (table) => [index('idx_two_factors_user_id').on(table.userId)],
+)
 
 export const passkeys = sqliteTable(
   'passkeys',

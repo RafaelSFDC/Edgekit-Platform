@@ -6,6 +6,12 @@
   "compatibility_flags": [
     "nodejs_compat"
   ],
+  // Cron Trigger diário (03:00 UTC) para podar dados operacionais expirados:
+  // auditoria (90 dias), entregas de webhook (30 dias), rate limits (24h),
+  // sessões e verificações vencidas. Ver src/server/maintenance/retention.ts.
+  "triggers": {
+    "crons": ["0 3 * * *"]
+  },
   // Observabilidade no dashboard da Cloudflare (Workers Logs). Mantém 100% dos logs.
   "observability": {
     "enabled": true,

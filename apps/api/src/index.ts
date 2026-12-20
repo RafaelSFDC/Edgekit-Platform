@@ -1,10 +1,54 @@
 import { app } from './server/app'
 import { RealtimeDurableObject } from './server/realtime/durable-object'
+import {
+  DEFAULT_RETENTION,
+  pruneExpiredData,
+  type RetentionPolicy,
+} from './server/maintenance/retention'
 import type { AppBindings } from './server/env'
 
 export { RealtimeDurableObject }
 
+/** Número não negativo de uma var de ambiente, com fallback. */
+function retentionNumber(raw: unknown, fallback: number): number {
+  if (raw === undefined || raw === null || String(raw).trim() === '') return fallback
+  const value = Number(raw)
+  return Number.isFinite(value) && value >= 0 ? value : fallback
+}
+
+/**
+ * Permite ajustar a retenção sem deploy de código:
+ * AUDIT_LOG_RETENTION_DAYS, WEBHOOK_DELIVERY_RETENTION_DAYS, RATE_LIMIT_RETENTION_HOURS.
+ */
+function retentionPolicyFromEnv(env: AppBindings): RetentionPolicy {
+  return {
+    auditLogDays: retentionNumber(env.AUDIT_LOG_RETENTION_DAYS, DEFAULT_RETENTION.auditLogDays),
+    webhookDeliveryDays: retentionNumber(
+      env.WEBHOOK_DELIVERY_RETENTION_DAYS,
+      DEFAULT_RETENTION.webhookDeliveryDays,
+    ),
+    rateLimitHours: retentionNumber(env.RATE_LIMIT_RETENTION_HOURS, DEFAULT_RETENTION.rateLimitHours),
+  }
+}
+
 export default {
+  /**
+   * Cron Trigger (ver `triggers.crons` em wrangler.jsonc): poda dados
+   * operacionais expirados (auditoria, entregas de webhook, rate limits,
+   * sessões e verificações vencidas).
+   */
+  async scheduled(
+    _controller: ScheduledController,
+    env: AppBindings,
+    ctx: ExecutionContext,
+  ): Promise<void> {
+    ctx.waitUntil(
+      pruneExpiredData(retentionPolicyFromEnv(env))
+        .then((result) => console.log('[Retention] Poda concluída:', result))
+        .catch((err) => console.error('[Retention] Falha na poda:', err)),
+    )
+  },
+
   async fetch(
     request: Request,
     env: AppBindings,
