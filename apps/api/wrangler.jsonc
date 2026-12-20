@@ -47,6 +47,7 @@
     "CLOUDFLARE_PLAN": "free",
     "ENABLE_FUNCTIONS": "false",
     "ENABLE_DYNAMIC_WORKERS": "false",
+    "AUTO_MIGRATE": "false",
     "APP_NAME": "Edgekit Platform",
     "APP_VERSION": "1.0.0"
   }

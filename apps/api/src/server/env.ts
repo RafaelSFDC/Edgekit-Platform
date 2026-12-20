@@ -21,6 +21,7 @@ export interface AppBindings {
   APP_URL?: string
   CLOUDFLARE_PLAN?: 'free' | 'paid' | string
   ENABLE_FUNCTIONS?: 'true' | 'false' | string
+  AUTO_MIGRATE?: 'true' | 'false' | string
   DATABASE_URL?: string
   LOCAL_STORAGE_PATH?: string
   GOOGLE_CLIENT_ID?: string
@@ -94,6 +95,7 @@ async function loadProcessBindings(): Promise<AppBindings> {
     APP_URL: process.env.APP_URL || 'http://localhost:3000',
     CLOUDFLARE_PLAN: process.env.CLOUDFLARE_PLAN || 'free',
     ENABLE_FUNCTIONS: process.env.ENABLE_FUNCTIONS || 'false',
+    AUTO_MIGRATE: process.env.AUTO_MIGRATE,
     DATABASE_URL: process.env.DATABASE_URL || 'dev.db',
     LOCAL_STORAGE_PATH: process.env.LOCAL_STORAGE_PATH || '.local/storage',
     GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID,

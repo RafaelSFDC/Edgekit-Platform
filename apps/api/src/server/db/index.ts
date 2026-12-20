@@ -1,7 +1,8 @@
-import { sql } from 'drizzle-orm'
 import { drizzle as drizzleD1 } from 'drizzle-orm/d1'
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core'
 import type Database from 'better-sqlite3'
+import type { D1Database } from '@cloudflare/workers-types'
+import { nanoid } from 'nanoid'
 
 import { getBindings } from '../env'
 import { bundledMigrations } from './d1-dev-migrations.generated'
@@ -33,55 +34,110 @@ export type DatabaseRuntime =
       path: string
     }
 
-async function applyD1Migrations(db: AppDatabase) {
-  try {
-    await db.run(
-      sql`CREATE TABLE IF NOT EXISTS _ek_migrations (tag text PRIMARY KEY)`,
+const MIGRATION_LOCK_TTL_MS = 60_000
+
+/**
+ * Aplica migrações pendentes no D1 de forma atômica e com lock entre instâncias.
+ * Cada migração roda em um único batch (transação) junto com a marcação da tag:
+ * ou aplica tudo, ou nada. Falhas propagam em vez de serem engolidas.
+ */
+async function applyD1Migrations(d1: D1Database): Promise<void> {
+  await d1.prepare('CREATE TABLE IF NOT EXISTS _ek_migrations (tag text PRIMARY KEY)').run()
+
+  const appliedRows = await d1.prepare('SELECT tag FROM _ek_migrations').all<{ tag: string }>()
+  const applied = new Set((appliedRows.results ?? []).map((row) => String(row.tag)))
+  const pending = bundledMigrations.filter((migration) => migration.sql && !applied.has(migration.tag))
+
+  if (pending.length === 0) {
+    return
+  }
+
+  const holder = nanoid()
+  const now = Date.now()
+
+  await d1
+    .prepare(
+      'CREATE TABLE IF NOT EXISTS _ek_migration_lock (id integer PRIMARY KEY, holder text NOT NULL, expires_at integer NOT NULL)',
     )
+    .run()
 
-    const appliedRows = await db.values(sql`SELECT tag FROM _ek_migrations`)
-    const applied = new Set(appliedRows.map((row) => String(row[0])))
+  // CAS: adquire o lock se estiver expirado ou se já for nosso
+  const lock = await d1
+    .prepare(
+      'INSERT INTO _ek_migration_lock (id, holder, expires_at) VALUES (1, ?, ?) ' +
+        'ON CONFLICT(id) DO UPDATE SET holder = excluded.holder, expires_at = excluded.expires_at ' +
+        'WHERE _ek_migration_lock.expires_at < ? OR _ek_migration_lock.holder = ? RETURNING holder',
+    )
+    .bind(holder, now + MIGRATION_LOCK_TTL_MS, now, holder)
+    .all()
 
-    for (const migration of bundledMigrations) {
-      if (!migration.sql || applied.has(migration.tag)) {
+  if (!lock.results?.length) {
+    // Outra instância está migrando. Não marcamos como pronto: espera curta
+    // até o schema ficar consistente, senão falha alto (em vez de servir schema incompleto).
+    for (let attempt = 0; attempt < 10; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      const rows = await d1.prepare('SELECT tag FROM _ek_migrations').all<{ tag: string }>()
+      const appliedNow = new Set((rows.results ?? []).map((row) => String(row.tag)))
+      if (pending.every((migration) => appliedNow.has(migration.tag))) {
+        return
+      }
+    }
+    throw new Error(
+      'Migrações em andamento por outra instância e não concluídas a tempo; tente novamente.',
+    )
+  }
+
+  try {
+    // Re-checa após adquirir o lock: outra instância pode ter aplicado migrações
+    // enquanto esta esperava.
+    const freshRows = await d1.prepare('SELECT tag FROM _ek_migrations').all<{ tag: string }>()
+    const freshApplied = new Set((freshRows.results ?? []).map((row) => String(row.tag)))
+
+    for (const migration of pending) {
+      if (freshApplied.has(migration.tag)) {
         continue
       }
 
-      console.info(`[D1 Bootstrap] Executando migração: ${migration.tag}`)
+      // Renova o lease antes de cada batch (migrações grandes podem passar do TTL)
+      const renewed = await d1
+        .prepare('UPDATE _ek_migration_lock SET expires_at = ? WHERE id = 1 AND holder = ?')
+        .bind(Date.now() + MIGRATION_LOCK_TTL_MS, holder)
+        .run()
 
-      for (const statement of migration.sql.split('--> statement-breakpoint')) {
-        const trimmed = statement.trim()
-        if (trimmed) {
-          if (trimmed.toUpperCase().startsWith('PRAGMA')) {
-            continue
-          }
-          try {
-            await db.run(sql.raw(trimmed))
-          } catch (stmtError: unknown) {
-            const msg = stmtError instanceof Error ? stmtError.message : String(stmtError)
-            if (msg.includes('already exists') || msg.includes('duplicate column')) {
-              continue
-            }
-            console.error(`[D1 Bootstrap] Erro na migração ${migration.tag}:`, msg)
-            throw stmtError
-          }
-        }
+      if (!renewed.meta.changes) {
+        throw new Error('Lock de migração perdido; abortando para evitar execução concorrente.')
       }
 
-      await db.run(
-        sql`INSERT INTO _ek_migrations (tag) VALUES (${migration.tag})`,
-      )
+      const statements = migration.sql
+        .split('--> statement-breakpoint')
+        .map((statement) => statement.trim())
+        .filter((statement) => statement && !statement.toUpperCase().startsWith('PRAGMA'))
+
+      console.info(`[D1 Bootstrap] Executando migração: ${migration.tag}`)
+
+      await d1.batch([
+        ...statements.map((statement) => d1.prepare(statement)),
+        d1.prepare('INSERT INTO _ek_migrations (tag) VALUES (?)').bind(migration.tag),
+      ])
+
       console.info(`[D1 Bootstrap] Migração aplicada com sucesso: ${migration.tag}`)
     }
-  } catch (err) {
-    console.warn('[D1 Bootstrap] Aviso durante verificação de migrações:', err)
+  } finally {
+    try {
+      await d1
+        .prepare('DELETE FROM _ek_migration_lock WHERE id = 1 AND holder = ?')
+        .bind(holder)
+        .run()
+    } catch {
+      // O lock expira sozinho pelo TTL
+    }
   }
 }
 
 let d1ReadyState: 'idle' | 'bootstrapping' | 'ready' = 'idle'
 let bootstrapPromise: Promise<void> | null = null
 
-async function ensureD1Ready(db: AppDatabase): Promise<void> {
+async function ensureD1Ready(d1: D1Database): Promise<void> {
   if (d1ReadyState === 'ready') {
     return Promise.resolve()
   }
@@ -104,14 +160,16 @@ async function ensureD1Ready(db: AppDatabase): Promise<void> {
 
   d1ReadyState = 'bootstrapping'
 
-  bootstrapPromise = applyD1Migrations(db)
+  bootstrapPromise = applyD1Migrations(d1)
     .then(() => {
       d1ReadyState = 'ready'
     })
     .catch((error) => {
+      // Falha alto: melhor um erro claro do que seguir com schema inconsistente
       console.error('[D1 Bootstrap] Falha crítica no bootstrap:', error)
       d1ReadyState = 'idle'
       bootstrapPromise = null
+      throw error
     })
 
   return bootstrapPromise
@@ -127,7 +185,7 @@ export async function getDatabaseRuntime(): Promise<DatabaseRuntime> {
     }
 
     const db = d1DbInstance
-    await ensureD1Ready(db)
+    await ensureD1Ready(bindings.DB)
 
     return {
       kind: 'd1',
