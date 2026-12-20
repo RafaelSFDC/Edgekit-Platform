@@ -31,6 +31,8 @@ export async function selectRowsHandler(c: Context<AppEnv>) {
   }
 
   const query = c.req.query()
+  // Cada termo de filtro vira parâmetro no statement; o D1 limita a 100.
+  const MAX_FILTER_TERMS = 40
   const selectParam = query['select'] || '*'
   const expandParam = query['expand']
   let limitParam = Math.min(Math.max(Number(query['limit']) || 50, 1), 500)
@@ -140,6 +142,18 @@ export async function selectRowsHandler(c: Context<AppEnv>) {
       whereConditions.push(sql`${colIdentifier} LIKE ${`%${cVal}%`}`)
     } else if (value.startsWith('overlaps:')) {
       const oItems = value.slice(9).split(',').map((s) => s.trim()).filter(Boolean)
+      if (oItems.length > MAX_FILTER_TERMS) {
+        return c.json(
+          {
+            success: false,
+            error: {
+              code: 'TOO_MANY_FILTER_TERMS',
+              message: `O filtro overlaps aceita no máximo ${MAX_FILTER_TERMS} valores.`,
+            },
+          },
+          400,
+        )
+      }
       if (oItems.length > 0) {
         const oConds = oItems.map((item) => sql`${colIdentifier} LIKE ${`%${item}%`}`)
         whereConditions.push(sql`(${sql.join(oConds, sql.raw(' OR '))})`)
@@ -162,6 +176,18 @@ export async function selectRowsHandler(c: Context<AppEnv>) {
 
   if (query['or']) {
     const parts = query['or'].split(',').map((s) => s.trim()).filter(Boolean)
+    if (parts.length > MAX_FILTER_TERMS) {
+      return c.json(
+        {
+          success: false,
+          error: {
+            code: 'TOO_MANY_FILTER_TERMS',
+            message: `O filtro or aceita no máximo ${MAX_FILTER_TERMS} condições.`,
+          },
+        },
+        400,
+      )
+    }
     const orConditions: SQL[] = []
     for (const p of parts) {
       const dotParts = p.split('.')

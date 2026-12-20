@@ -14,6 +14,7 @@ import { toast } from 'sonner';
 import { useI18n, formatMessage } from '@/i18n/context';
 import { useWebhooks } from '@/hooks/api/use-webhooks';
 import { CreateWebhookDialog } from './CreateWebhookDialog';
+import { QueryError } from '../common/QueryError';
 import type { WebhookInfo } from '@/types';
 
 export const WebhooksManagerTab: React.FC = () => {
@@ -21,6 +22,8 @@ export const WebhooksManagerTab: React.FC = () => {
   const {
     webhooks,
     isLoading,
+    isError,
+    refetch,
     createWebhook,
     updateWebhook,
     deleteWebhook,
@@ -90,7 +93,9 @@ export const WebhooksManagerTab: React.FC = () => {
       </div>
 
       {/* Lista de Webhooks */}
-      {isLoading ? (
+      {isError ? (
+        <QueryError onRetry={() => refetch()} />
+      ) : isLoading ? (
         <div className="p-8 text-center text-xs text-muted-foreground">
           {t.realtime.webhooks.loading}
         </div>

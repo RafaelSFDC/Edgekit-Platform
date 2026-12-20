@@ -106,14 +106,12 @@ export async function ensureDefaultKeys(db: AppDatabase): Promise<void> {
       }
     }
 
-    // Se nenhuma chave existir de nenhuma forma, cria o par inicial
-    const allKeys = await db.select().from(ekApiKeys).all()
-    if (allKeys.length === 0) {
-      await createApiKey(db, { name: 'Default Anon Key', type: 'anon' })
-      await createApiKey(db, { name: 'Default Service Role Key', type: 'service_role' })
-    }
-  } catch {
-    // Banco pode estar na primeira inicialização
+    // Não gera chaves "padrão" aqui: a chave bruta só existe uma vez e seria
+    // descartada, criando registros inutilizáveis. Quem precisa de uma nova
+    // chave usa o painel administrativo (que mostra o valor uma única vez).
+  } catch (error) {
+    // Não bloqueia o boot, mas o erro não pode desaparecer em silêncio.
+    console.error('[API Keys] Falha ao sincronizar chaves de ambiente:', error)
   }
 }
 

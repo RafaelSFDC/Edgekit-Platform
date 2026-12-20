@@ -78,11 +78,12 @@ export const LoginPage: React.FC = () => {
         setLocalError(t.login.missingCredentials);
         return;
       }
-      const success = await loginWithCredentials({ email: cleanEmail, password });
-      if (success) {
+      const result = await loginWithCredentials({ email: cleanEmail, password });
+      if (result.success) {
         toast.success(t.login.successAdmin);
       } else {
-        const msg = authError || t.login.invalidCredentials;
+        // Usa o erro devolvido pela chamada, não o estado do render anterior.
+        const msg = result.error || t.login.invalidCredentials;
         setLocalError(msg);
         toast.error(msg);
       }
@@ -92,11 +93,11 @@ export const LoginPage: React.FC = () => {
         setLocalError(t.login.missingKey);
         return;
       }
-      const success = await login(trimmed);
-      if (success) {
+      const result = await login(trimmed);
+      if (result.success) {
         toast.success(t.login.successKey);
       } else {
-        const msg = authError || t.login.invalidKey;
+        const msg = result.error || t.login.invalidKey;
         setLocalError(msg);
         toast.error(msg);
       }

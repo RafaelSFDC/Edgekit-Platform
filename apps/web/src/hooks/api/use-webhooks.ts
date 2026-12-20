@@ -58,6 +58,7 @@ export function useWebhooks() {
   return {
     webhooks: webhooksQuery.data || [],
     isLoading: webhooksQuery.isLoading,
+    isError: webhooksQuery.isError,
     refetch: webhooksQuery.refetch,
     createWebhook: createMutation.mutateAsync,
     isCreating: createMutation.isPending,

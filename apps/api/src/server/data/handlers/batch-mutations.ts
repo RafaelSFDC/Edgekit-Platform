@@ -185,10 +185,16 @@ export async function batchMutationsHandler(c: Context<AppEnv>) {
     const rawResults = await executeBatchQueries(db, queries)
 
     // Emissão CDC apenas para operações que realmente afetaram uma linha
+    const denied: number[] = []
     for (let i = 0; i < opsMeta.length; i++) {
       const meta = opsMeta[i]
       const resRow = rawResults[i]?.[0]
-      if (!resRow) continue
+      if (!resRow) {
+        // update/delete sem linha casada: id inexistente ou barrado pela política.
+        // A resposta precisa expor isso, senão parece que tudo foi aplicado.
+        denied.push(i)
+        continue
+      }
       await broadcastDatabaseEvent(c, meta.table, meta.type.toUpperCase() as any, resRow)
     }
 
@@ -197,6 +203,7 @@ export async function batchMutationsHandler(c: Context<AppEnv>) {
         success: true,
         data: rawResults.map((r) => (Array.isArray(r) ? r[0] : r)),
         count: operations.length,
+        ...(denied.length > 0 ? { denied } : {}),
       },
       200,
     )

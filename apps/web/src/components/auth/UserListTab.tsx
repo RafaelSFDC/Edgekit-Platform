@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { QueryError } from '../common/QueryError';
 import {
   Table,
   TableHeader,
@@ -76,7 +77,12 @@ export const UserListTab: React.FC<UserListTabProps> = ({
   const updateRoleMutation = useAdminUpdateUserRoleMutation();
   const deleteUserMutation = useAdminDeleteUserMutation();
 
-  const { data: userSessions = [], isLoading: loadingSessions, refetch: refetchSessions } =
+  const {
+    data: userSessions = [],
+    isLoading: loadingSessions,
+    refetch: refetchSessions,
+    isError: sessionsError,
+  } =
     useUserSessionsQuery(viewingSessionsUser?.id || '');
   const revokeSessionMutation = useRevokeSessionMutation(viewingSessionsUser?.id);
 
@@ -447,7 +453,9 @@ export const UserListTab: React.FC<UserListTabProps> = ({
           </DialogHeader>
 
           <div className="space-y-2 py-2 max-h-[350px] overflow-y-auto">
-            {loadingSessions ? (
+            {sessionsError ? (
+              <QueryError onRetry={() => refetchSessions()} />
+            ) : loadingSessions ? (
               <div className="p-8 text-center text-xs text-muted-foreground">
                 {t.auth.sessions.loading}
               </div>

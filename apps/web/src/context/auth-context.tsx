@@ -19,8 +19,11 @@ interface AuthContextValue {
   admin: AdminUser | null;
   apiKey: string | null;
   error: string | null;
-  login: (key: string) => Promise<boolean>;
-  loginWithCredentials: (credentials: { email: string; password: string }) => Promise<boolean>;
+  login: (key: string) => Promise<{ success: boolean; error: string | null }>;
+  loginWithCredentials: (credentials: {
+    email: string;
+    password: string;
+  }) => Promise<{ success: boolean; error: string | null }>;
   logout: () => Promise<void>;
   checkSetup: () => Promise<void>;
 }
@@ -88,7 +91,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => setUnauthorizedHandler(null);
   }, [resetClientState]);
 
-  const login = async (key: string): Promise<boolean> => {
+  const login = async (
+    key: string
+  ): Promise<{ success: boolean; error: string | null }> => {
     setIsLoggingIn(true);
     setError(null);
     try {
@@ -96,14 +101,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (res.authenticated) {
         setApiKey(key.trim());
         setIsAuthenticated(true);
-        return true;
+        return { success: true, error: null };
       }
       setError(null); // a UI traduz o fallback (t.login.invalidKey)
-      return false;
+      return { success: false, error: null };
     } catch (err: any) {
       const msg = err.message || 'Falha ao autenticar com a chave informada.';
       setError(msg);
-      return false;
+      return { success: false, error: msg };
     } finally {
       setIsLoggingIn(false);
     }
@@ -112,7 +117,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const loginWithCredentials = async (credentials: {
     email: string;
     password: string;
-  }): Promise<boolean> => {
+  }): Promise<{ success: boolean; error: string | null }> => {
     setIsLoggingIn(true);
     setError(null);
     try {
@@ -122,14 +127,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (res.admin) {
           setAdmin(res.admin);
         }
-        return true;
+        return { success: true, error: null };
       }
       setError(null); // a UI traduz o fallback (t.login.invalidCredentials)
-      return false;
+      return { success: false, error: null };
     } catch (err: any) {
       const msg = err.message || 'Falha ao autenticar com as credenciais informadas.';
       setError(msg);
-      return false;
+      return { success: false, error: msg };
     } finally {
       setIsLoggingIn(false);
     }
