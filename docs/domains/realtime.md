@@ -53,6 +53,8 @@ A Cloudflare oferece suporte nativo à hibernação de WebSockets em Durable Obj
 
 ## 4. Protocolo de Mensagens do WebSocket
 
+O upgrade exige identidade real (sessão de administrador/usuário ou `service_role`): a `anon key` sozinha é recusada com `401`, e o navegador envia a sessão por cookie automaticamente. Quando houver `Origin`, ele precisa estar na allowlist (`403 FORBIDDEN_ORIGIN`). Cada conexão também tem limite de 240 mensagens por minuto.
+
 Todas as mensagens trafegadas no WebSocket seguem o padrão JSON estruturado:
 
 ### 4.1. Assinar Canal (`subscribe`)

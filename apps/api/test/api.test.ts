@@ -1591,6 +1591,73 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       expect(ws2.sentMessages.some((m) => m.includes('"id":"msg-2"'))).toBe(true)
     })
 
+    it('Realtime WS: exige credencial válida e origem autorizada no upgrade', async () => {
+      const noCreds = await app.request('/api/v1/realtime/ws', {
+        headers: { Upgrade: 'websocket' },
+      })
+      expect(noCreds.status).toBe(401)
+
+      const anonOnly = await app.request('/api/v1/realtime/ws', {
+        headers: { Upgrade: 'websocket', apikey: anonKey },
+      })
+      expect(anonOnly.status).toBe(401)
+
+      const badOrigin = await app.request('/api/v1/realtime/ws', {
+        headers: { Upgrade: 'websocket', Origin: 'https://evil.example', Cookie: adminCookie },
+      })
+      expect(badOrigin.status).toBe(403)
+      expect((await badOrigin.json() as any).error.code).toBe('FORBIDDEN_ORIGIN')
+
+      const channelRoute = await app.request('/api/v1/realtime/general/ws', {
+        headers: { Upgrade: 'websocket' },
+      })
+      expect(channelRoute.status).toBe(401)
+    })
+
+    it('DO limita mensagens por conexão', async () => {
+      const { RealtimeDurableObject } = await import('../src/server/realtime/durable-object')
+      const mockState = new MockDurableObjectState()
+      const doInstance = new RealtimeDurableObject(mockState as any, {})
+
+      const ws = new MockWebSocket()
+      ws.serializeAttachment({
+        userId: 'usr_rate',
+        userName: 'Rate',
+        channels: [],
+        connectedAt: Date.now(),
+      })
+      mockState.acceptWebSocket(ws, [])
+
+      for (let i = 0; i < 240; i++) {
+        await doInstance.webSocketMessage(ws as any, JSON.stringify({ event: 'ping' }))
+      }
+      expect(ws.sentMessages.some((m) => m.includes('RATE_LIMITED'))).toBe(false)
+
+      await doInstance.webSocketMessage(ws as any, JSON.stringify({ event: 'ping' }))
+      expect(ws.sentMessages.some((m) => m.includes('RATE_LIMITED'))).toBe(true)
+    })
+
+    it('DO conta mensagens malformadas no rate limit', async () => {
+      const { RealtimeDurableObject } = await import('../src/server/realtime/durable-object')
+      const mockState = new MockDurableObjectState()
+      const doInstance = new RealtimeDurableObject(mockState as any, {})
+
+      const ws = new MockWebSocket()
+      ws.serializeAttachment({
+        userId: 'usr_rate2',
+        userName: 'Rate2',
+        channels: [],
+        connectedAt: Date.now(),
+      })
+      mockState.acceptWebSocket(ws, [])
+
+      for (let i = 0; i < 241; i++) {
+        await doInstance.webSocketMessage(ws as any, '{invalid json')
+      }
+
+      expect(ws.sentMessages.some((m) => m.includes('RATE_LIMITED'))).toBe(true)
+    })
+
     it('CDC Subscription Protection: DO rejeita subscrição de clientes não-admin em canais db:*', async () => {
       const { RealtimeDurableObject } = await import('../src/server/realtime/durable-object')
       const mockState = new MockDurableObjectState()

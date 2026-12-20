@@ -16,7 +16,12 @@ export interface WebSocketAttachment {
   channels: string[]
   connectedAt: number
   isAdmin?: boolean
+  msgWindowStart?: number
+  msgCount?: number
 }
+
+const MESSAGE_RATE_WINDOW_MS = 60_000
+const MESSAGE_RATE_LIMIT = 240
 
 /**
  * Hub Realtime Durable Object multiplexado com WebSocket Hibernation API.
@@ -122,9 +127,6 @@ export class RealtimeDurableObject extends DurableObject {
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
     try {
-      const text = typeof message === 'string' ? message : new TextDecoder().decode(message)
-      const parsed = JSON.parse(text)
-
       // Recupera o estado hibernado da conexão
       const session: WebSocketAttachment = (ws as any).deserializeAttachment() || {
         userId: 'anon',
@@ -133,6 +135,28 @@ export class RealtimeDurableObject extends DurableObject {
         connectedAt: Date.now(),
       }
 
+      // Rate limit por conexão (janela fixa), persistido no attachment.
+      // Conta antes do parse: mensagens malformadas também consomem cota.
+      const now = Date.now()
+      if (!session.msgWindowStart || now - session.msgWindowStart >= MESSAGE_RATE_WINDOW_MS) {
+        session.msgWindowStart = now
+        session.msgCount = 0
+      }
+      session.msgCount = (session.msgCount || 0) + 1
+      ;(ws as any).serializeAttachment(session)
+
+      if (session.msgCount > MESSAGE_RATE_LIMIT) {
+        ws.send(
+          JSON.stringify({
+            error: 'RATE_LIMITED',
+            message: 'Limite de mensagens por conexão excedido. Aguarde a próxima janela.',
+          }),
+        )
+        return
+      }
+
+      const text = typeof message === 'string' ? message : new TextDecoder().decode(message)
+      const parsed = JSON.parse(text)
       const action = parsed.action || parsed.type
 
       // A) Assinatura dinâmica de canal

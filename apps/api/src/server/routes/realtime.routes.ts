@@ -2,6 +2,7 @@ import { Hono, type Context } from 'hono'
 import type { AppEnv } from '../types'
 import { getBindings } from '../env'
 import { requireAuth } from '../auth/middleware'
+import { resolveCorsOrigin } from '../auth/security'
 
 export const realtimeRoutes = new Hono<AppEnv>()
 
@@ -24,11 +25,48 @@ async function handleWebSocketUpgrade(c: Context<AppEnv>, defaultChannel?: strin
     )
   }
 
+  // CSWSH: quando o navegador envia Origin, ele precisa estar na allowlist.
+  const origin = c.req.header('Origin')
+  if (origin) {
+    const allowedOrigin = await resolveCorsOrigin(origin, c)
+    if (!allowedOrigin) {
+      return c.json(
+        {
+          success: false,
+          error: {
+            code: 'FORBIDDEN_ORIGIN',
+            message: 'Origem não autorizada para conexões realtime.',
+          },
+        },
+        403,
+      )
+    }
+  }
+
   const user = c.get('user')
+  const admin = c.get('admin')
+  const apiKey = c.get('apiKey')
   const role = c.get('role')
+
+  // Conexão exige identidade real: sessão de admin/usuário ou service_role.
+  // A anon key é pública e, sozinha, não autentica (igual ao requireAuth das rotas HTTP).
+  const isAuthenticated = Boolean(admin) || Boolean(user) || apiKey?.type === 'service_role'
+  if (!isAuthenticated) {
+    return c.json(
+      {
+        success: false,
+        error: {
+          code: 'UNAUTHORIZED',
+          message: 'Autenticação necessária para abrir conexões realtime.',
+        },
+      },
+      401,
+    )
+  }
+
   const isAdmin = Boolean(
-    c.get('admin') ||
-    c.get('apiKey')?.type === 'service_role' ||
+    admin ||
+    apiKey?.type === 'service_role' ||
     role === 'service_role',
   )
   const target = new URL(c.req.url)
@@ -51,10 +89,13 @@ async function handleWebSocketUpgrade(c: Context<AppEnv>, defaultChannel?: strin
 
   target.searchParams.set('isAdmin', isAdmin ? 'true' : 'false')
 
-  // Zero-Trust: Identidade de presença é derivada exclusivamente do token autenticado
+  // Zero-Trust: identidade de presença é derivada exclusivamente da credencial verificada
   if (user) {
     target.searchParams.set('userId', user.id)
     target.searchParams.set('userName', user.name)
+  } else if (admin) {
+    target.searchParams.set('userId', admin.id)
+    target.searchParams.set('userName', admin.name || admin.email || 'Admin')
   } else {
     target.searchParams.set('userId', `anon_${crypto.randomUUID().slice(0, 8)}`)
     target.searchParams.set('userName', 'Anônimo')
