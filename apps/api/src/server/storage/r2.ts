@@ -2,6 +2,8 @@ import { and, eq, ne } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { getDb } from '../db'
 import { ekStorageObjects, ekStorageBuckets } from '../db/schema'
+import { isUniqueConstraintError } from '../db/constraint-errors'
+import { ApiError } from '../errors'
 import { getBindings } from '../env'
 import { getAuthSecret } from '../auth/secrets'
 import { timingSafeEqualString } from '../auth/timing'
@@ -241,6 +243,18 @@ export async function uploadFile(options: {
   const bindings = await getBindings()
   const db = await getDb()
   const now = new Date()
+  let localPath: string | null = null
+
+  // Nunca sobrescreve silenciosamente: um put no mesmo key destruiria os bytes
+  // antigos e o insert falharia no índice único, deixando metadado inconsistente.
+  const existing = await db
+    .select({ id: ekStorageObjects.id })
+    .from(ekStorageObjects)
+    .where(and(eq(ekStorageObjects.bucket, options.bucket), eq(ekStorageObjects.key, options.key)))
+    .get()
+  if (existing) {
+    throw new ApiError('Já existe um arquivo com essa chave neste bucket.', 409, 'CONFLICT')
+  }
 
   // 1. Armazenar no R2 se disponível (streaming direto, sem bufferizar o arquivo)
   if (bindings.STORAGE_BUCKET) {
@@ -269,24 +283,47 @@ export async function uploadFile(options: {
       options.fileData instanceof ArrayBuffer
         ? options.fileData
         : await new Response(options.fileData).arrayBuffer()
+    // Registra o caminho antes de escrever: uma escrita parcial também precisa
+    // ser limpável pela compensação.
+    localPath = fullPath
     await writeFile(fullPath, Buffer.from(bytes))
   }
 
   // 2. Gravar metadados na tabela _ek_storage_objects
   const id = nanoid()
   const isPublic = options.isPublic ?? false
-  await db.insert(ekStorageObjects).values({
-    id,
-    bucket: options.bucket,
-    key: options.key,
-    name: options.fileName,
-    size: options.size,
-    mimeType: options.mimeType,
-    userId: options.userId || null,
-    isPublic,
-    createdAt: now,
-    updatedAt: now,
-  })
+  try {
+    await db.insert(ekStorageObjects).values({
+      id,
+      bucket: options.bucket,
+      key: options.key,
+      name: options.fileName,
+      size: options.size,
+      mimeType: options.mimeType,
+      userId: options.userId || null,
+      isPublic,
+      createdAt: now,
+      updatedAt: now,
+    })
+  } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      // Corrida: outro upload registrou a mesma chave. Apagar aqui destruiria o
+      // objeto que a linha vencedora referencia.
+      throw new ApiError('Já existe um arquivo com essa chave neste bucket.', 409, 'CONFLICT')
+    }
+    // Compensação: sem metadado o objeto é órfão e invisível. Desfaz o storage.
+    try {
+      if (bindings.STORAGE_BUCKET) {
+        await bindings.STORAGE_BUCKET.delete(r2ObjectKey(options.bucket, options.key))
+      } else if (localPath) {
+        const { unlink } = await import('node:fs/promises')
+        await unlink(localPath)
+      }
+    } catch (cleanupError) {
+      console.error('[Storage] Falha ao desfazer upload após erro de metadados:', cleanupError)
+    }
+    throw error
+  }
 
   const baseUrl = bindings.APP_URL || 'http://localhost:3000'
   const publicUrl = `${baseUrl}/api/v1/storage/${options.bucket}/file/${encodeStorageKeyPath(options.key)}`
@@ -385,34 +422,44 @@ export async function deleteFile(bucket: string, key: string): Promise<boolean> 
   const bindings = await getBindings()
   const db = await getDb()
 
-  if (bindings.STORAGE_BUCKET) {
-    await bindings.STORAGE_BUCKET.delete(r2ObjectKey(bucket, key))
+  // 1. Metadados primeiro: se falhar, nada foi perdido e o retry pela rota funciona.
+  await db
+    .delete(ekStorageObjects)
+    .where(and(eq(ekStorageObjects.bucket, bucket), eq(ekStorageObjects.key, key)))
 
-    // Objetos gravados antes do prefixo por bucket só são removidos quando nenhum
-    // outro bucket referencia a mesma key (o legado era compartilhado).
-    const otherBucket = await db
-      .select({ id: ekStorageObjects.id })
-      .from(ekStorageObjects)
-      .where(and(eq(ekStorageObjects.key, key), ne(ekStorageObjects.bucket, bucket)))
-      .get()
-    if (!otherBucket) {
-      await bindings.STORAGE_BUCKET.delete(key)
-    }
-  } else {
-    try {
+  // 2. Objeto físico depois. Uma falha aqui não deve virar erro para o usuário:
+  // o metadado já saiu e o retry da rota responderia 404 (objeto "fantasma").
+  try {
+    if (bindings.STORAGE_BUCKET) {
+      await bindings.STORAGE_BUCKET.delete(r2ObjectKey(bucket, key))
+
+      // Objetos gravados antes do prefixo por bucket só são removidos quando nenhum
+      // outro bucket referencia a mesma key (o legado era compartilhado).
+      const otherBucket = await db
+        .select({ id: ekStorageObjects.id })
+        .from(ekStorageObjects)
+        .where(and(eq(ekStorageObjects.key, key), ne(ekStorageObjects.bucket, bucket)))
+        .get()
+      if (!otherBucket) {
+        await bindings.STORAGE_BUCKET.delete(key)
+      }
+    } else {
       const { unlink } = await import('node:fs/promises')
       const basePath = bindings.LOCAL_STORAGE_PATH || '.local/storage'
       const fullPath = await resolveLocalStoragePath(basePath, bucket, key)
       if (fullPath) {
         await unlink(fullPath)
       }
-    } catch {
-      // Arquivo local pode não existir
     }
+  } catch (error) {
+    // Objeto físico pode já não existir (delete idempotente): não é erro.
+    if ((error as { code?: string } | null)?.code === 'ENOENT') return true
+
+    console.error(
+      '[Storage] Falha ao remover o objeto físico após excluir o metadado (pode sobrar storage órfão):',
+      error,
+    )
   }
 
-  await db
-    .delete(ekStorageObjects)
-    .where(and(eq(ekStorageObjects.bucket, bucket), eq(ekStorageObjects.key, key)))
   return true
 }

@@ -86,6 +86,25 @@ export interface SecuritySettings {
   blockExternalLocalhost: boolean;
 }
 
+export interface AuditLogEntry {
+  id: string;
+  action: string;
+  entity: string;
+  entityId: string | null;
+  actorType: string;
+  actorId: string | null;
+  details: unknown;
+  ipAddress: string | null;
+  createdAt: string;
+}
+
+export interface AuditLogPage {
+  logs: AuditLogEntry[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
 export interface RealtimeMessage {
   id: string;
   channel: string;

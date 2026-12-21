@@ -82,6 +82,12 @@ export const core = {
     saving: 'Salvando...',
     saveSecurity: 'Salvar Configurações de Segurança',
     docsTitle: 'Documentação da API & OpenAPI 3.1',
+    auditTitle: 'Trilha de Auditoria',
+    auditDescription:
+      'Últimas ações administrativas registradas: quem fez o quê, quando e de onde.',
+    auditRefresh: 'Atualizar',
+    auditLoading: 'Carregando auditoria...',
+    auditEmpty: 'Nenhuma ação registrada ainda.',
     docsDescription: 'Explore os endpoints REST com o Scalar API Reference integrado diretamente no Worker.',
   },
   login: {

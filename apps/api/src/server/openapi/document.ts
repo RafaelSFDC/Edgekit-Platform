@@ -149,7 +149,8 @@ const ROUTE_SPECS: OpenApiRouteSpec[] = [
   // Webhooks
   { method: 'get', path: '/api/v1/webhooks', summary: 'Listar webhooks (segredo sempre redigido)', tag: 'Webhooks' },
   { method: 'post', path: '/api/v1/webhooks', summary: 'Criar webhook', tag: 'Webhooks', body: CreateWebhookSchema },
-  { method: 'patch', path: '/api/v1/webhooks/:id', summary: 'Atualizar webhook', tag: 'Webhooks', body: UpdateWebhookSchema },
+  { method: 'put', path: '/api/v1/webhooks/:id', summary: 'Atualizar webhook', tag: 'Webhooks', body: UpdateWebhookSchema },
+  { method: 'get', path: '/api/v1/webhooks/:id/deliveries', summary: 'Histórico de entregas do webhook (paginado)', tag: 'Webhooks' },
   { method: 'delete', path: '/api/v1/webhooks/:id', summary: 'Excluir webhook', tag: 'Webhooks' },
   { method: 'post', path: '/api/v1/webhooks/:id/test', summary: 'Disparar ping assinado (HMAC) e medir latência', tag: 'Webhooks' },
 
@@ -173,6 +174,7 @@ const ROUTE_SPECS: OpenApiRouteSpec[] = [
   { method: 'delete', path: '/api/v1/admin/keys/:id', summary: 'Revogar chave de API', tag: 'Admin' },
   { method: 'get', path: '/api/v1/admin/settings/security', summary: 'Ler CORS/IP allowlist', tag: 'Admin' },
   { method: 'put', path: '/api/v1/admin/settings/security', summary: 'Atualizar CORS/IP allowlist', tag: 'Admin' },
+  { method: 'get', path: '/api/v1/admin/audit-logs', summary: 'Trilha de auditoria (paginada, filtrável)', tag: 'Admin' },
   { method: 'get', path: '/api/v1/admin/members', summary: 'Listar equipe administrativa', tag: 'Admin' },
   { method: 'post', path: '/api/v1/admin/members', summary: 'Adicionar membro da equipe', tag: 'Admin', body: AdminMemberCreateSchema },
   { method: 'patch', path: '/api/v1/admin/members/:id', summary: 'Alterar papel do membro', tag: 'Admin' },

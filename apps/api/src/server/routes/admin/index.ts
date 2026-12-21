@@ -6,6 +6,7 @@ import { databaseRoutes } from './database.routes'
 import { policiesRoutes } from './policies.routes'
 import { settingsRoutes } from './settings.routes'
 import { usersRoutes } from './users.routes'
+import { monitoringRoutes } from './monitoring.routes'
 
 export const adminRoutes = new Hono<AppEnv>()
 
@@ -16,6 +17,7 @@ adminRoutes.route('/', databaseRoutes)
 adminRoutes.route('/', policiesRoutes)
 adminRoutes.route('/', settingsRoutes)
 adminRoutes.route('/', usersRoutes)
+adminRoutes.route('/', monitoringRoutes)
 
 export {
   authRoutes,

@@ -438,9 +438,11 @@ databaseRoutes.post('/tables', requireAdminRole('developer'), async (c) => {
   const allDefinitions = [...colDefinitions, ...fkConstraints]
   const createTableSql = `CREATE TABLE \`${tableName}\` (\n  ${allDefinitions.join(',\n  ')}\n);`
   const db = await getDb()
+  let tableCreated = false
 
   try {
     await db.run(sql.raw(createTableSql))
+    tableCreated = true
 
     // Inicializa com política fechada por padrão (Deny-by-Default)
     const detectedOwner =
@@ -474,6 +476,18 @@ databaseRoutes.post('/tables', requireAdminRole('developer'), async (c) => {
       201,
     )
   } catch (err: any) {
+    // Compensação: se a tabela foi criada mas a política inicial falhou, não
+    // deixa uma tabela órfã (sem policy, invisível para o usuário) para trás.
+    if (tableCreated) {
+      try {
+        await db.run(sql`DROP TABLE IF EXISTS ${sql.identifier(tableName)}`)
+        // Remove também a política: se o insert chegou a commitar mas a resposta
+        // falhou, a linha órfã bloquearia toda recriação futura do mesmo nome.
+        await db.delete(ekTablePolicies).where(eq(ekTablePolicies.tableName, tableName))
+      } catch (dropError) {
+        console.error('[Database] Falha ao desfazer criação de tabela:', dropError)
+      }
+    }
     return c.json({ success: false, error: { message: await publicErrorMessage(err, 'Falha ao criar tabela.') } }, 500)
   }
 })

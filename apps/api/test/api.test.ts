@@ -9,6 +9,7 @@ import {
   ekTablePolicies,
   ekStorageBuckets,
   ekStorageObjects,
+  ekWebhookDeliveries,
   ekWebhooks,
   users,
   sessions,
@@ -639,6 +640,44 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
         method: 'DELETE',
         headers: { Cookie: adminCookie },
       })
+    })
+
+    it('criação de tabela desfaz o CREATE TABLE se a política inicial falhar', async () => {
+      const db = await getDb()
+      const tableName = `rollback_${crypto.randomUUID().replace(/-/g, '')}`
+
+      // Política órfã pré-existente: o insert da política inicial falha no índice único.
+      await db.insert(ekTablePolicies).values({
+        id: `pol_${crypto.randomUUID()}`,
+        tableName,
+        rlsEnabled: true,
+        selectRule: 'disabled',
+        insertRule: 'disabled',
+        updateRule: 'disabled',
+        deleteRule: 'disabled',
+        ownerColumn: 'user_id',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      })
+
+      const res = await app.request('/api/v1/admin/tables', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({
+          name: tableName,
+          columns: [{ name: 'id', type: 'TEXT', primaryKey: true }],
+        }),
+      })
+      expect(res.status).toBe(500)
+
+      // A tabela criada antes da falha não pode sobrar sem política.
+      const tablesRes = await app.request('/api/v1/admin/tables', {
+        headers: { Cookie: adminCookie },
+      })
+      const tablesJson: any = await tablesRes.json()
+      expect(tablesJson.data.some((tbl: any) => tbl.name === tableName)).toBe(false)
+
+      await db.delete(ekTablePolicies).where(eq(ekTablePolicies.tableName, tableName))
     })
 
     it('credenciais inválidas não viram 500 (sem sessão = anônimo)', async () => {
@@ -3820,6 +3859,83 @@ describe('Edgekit Platform — Fundação, Segurança & Identidade Dupla (Fase 1
       expect(testRes.status).toBe(400)
       const testJson: any = await testRes.json()
       expect(testJson.error.code).toBe('WEBHOOK_URL_BLOCKED')
+    })
+
+    it('GET /api/v1/webhooks/:id/deliveries expõe o histórico paginado', async () => {
+      const db = await getDb()
+      const webhookId = `wh_delivery_${crypto.randomUUID()}`
+      const deliveryId = `del_${crypto.randomUUID()}`
+      await db.insert(ekWebhooks).values({
+        id: webhookId,
+        name: 'Histórico',
+        url: 'https://example.com/hook',
+        events: '["*"]',
+        enabled: true,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      })
+
+      try {
+        await db.insert(ekWebhookDeliveries).values({
+          id: deliveryId,
+          webhookId,
+          event: 'db:articles:insert',
+          url: 'https://example.com/hook',
+          statusCode: 200,
+          success: true,
+          attempts: 1,
+          durationMs: 12,
+          createdAt: new Date(),
+        })
+
+        const res = await app.request(`/api/v1/webhooks/${webhookId}/deliveries?limit=10`, {
+          headers: { Cookie: adminCookie },
+        })
+        expect(res.status).toBe(200)
+        const json: any = await res.json()
+        expect(json.data.deliveries[0].id).toBe(deliveryId)
+        expect(json.data.limit).toBe(10)
+        expect(json.data.offset).toBe(0)
+
+        const missing = await app.request('/api/v1/webhooks/nao-existe/deliveries', {
+          headers: { Cookie: adminCookie },
+        })
+        expect(missing.status).toBe(404)
+      } finally {
+        await db.delete(ekWebhookDeliveries).where(eq(ekWebhookDeliveries.webhookId, webhookId))
+        await db.delete(ekWebhooks).where(eq(ekWebhooks.id, webhookId))
+      }
+    })
+
+    it('GET /api/v1/admin/audit-logs expõe a trilha de auditoria com paginação', async () => {
+      // Autossuficiente: não depende de auditorias geradas por testes anteriores.
+      const db = await getDb()
+      const action = `test.audit.${crypto.randomUUID()}`
+      await db.insert(ekAuditLogs).values({
+        id: `audit_${crypto.randomUUID()}`,
+        action,
+        entity: 'test',
+        actorType: 'system',
+        createdAt: new Date(),
+      })
+
+      try {
+        const res = await app.request(`/api/v1/admin/audit-logs?action=${action}&limit=5`, {
+          headers: { Cookie: adminCookie },
+        })
+        expect(res.status).toBe(200)
+        const json: any = await res.json()
+        expect(json.data.logs[0].action).toBe(action)
+        expect(json.data.total).toBe(1)
+        expect(json.data.limit).toBe(5)
+
+        const invalid = await app.request('/api/v1/admin/audit-logs?limit=9999', {
+          headers: { Cookie: adminCookie },
+        })
+        expect(invalid.status).toBe(400)
+      } finally {
+        await db.delete(ekAuditLogs).where(eq(ekAuditLogs.action, action))
+      }
     })
   })
 

@@ -1,9 +1,9 @@
 import { Hono } from 'hono'
-import { eq } from 'drizzle-orm'
+import { desc, eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { AppEnv } from '../types'
 import { getDb } from '../db'
-import { ekWebhooks } from '../db/schema'
+import { ekWebhookDeliveries, ekWebhooks } from '../db/schema'
 import { requireAdminRole } from '../auth/middleware'
 import { computeWebhookSignature, type WebhookPayload } from '../realtime/webhooks'
 import { EgressBlockedError, safeFetch } from '../security/egress'
@@ -80,6 +80,33 @@ webhookRoutes.get('/:id', async (c) => {
   return c.json({ success: true, data: redactWebhookSecret(webhook) })
 })
 
+// 3b. Histórico de entregas do webhook (antes só existia gravação)
+webhookRoutes.get('/:id/deliveries', async (c) => {
+  const id = c.req.param('id')
+  // Number() aceita frações e Infinity: normaliza antes de usar no SQL.
+  const rawLimit = Number(c.req.query('limit'))
+  const rawOffset = Number(c.req.query('offset'))
+  const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 200) : 50
+  const offset = Number.isFinite(rawOffset) ? Math.max(Math.trunc(rawOffset), 0) : 0
+
+  const db = await getDb()
+  const webhook = await db.select({ id: ekWebhooks.id }).from(ekWebhooks).where(eq(ekWebhooks.id, id)).get()
+  if (!webhook) {
+    return c.json({ success: false, error: { message: 'Webhook não encontrado.' } }, 404)
+  }
+
+  const deliveries = await db
+    .select()
+    .from(ekWebhookDeliveries)
+    .where(eq(ekWebhookDeliveries.webhookId, id))
+    .orderBy(desc(ekWebhookDeliveries.createdAt), desc(ekWebhookDeliveries.id))
+    .limit(limit)
+    .offset(offset)
+    .all()
+
+  return c.json({ success: true, data: { deliveries, limit, offset } })
+})
+
 // 4. Atualizar webhook
 webhookRoutes.put('/:id', requireAdminRole('admin'), async (c) => {
   const id = c.req.param('id')
@@ -124,6 +151,8 @@ webhookRoutes.delete('/:id', requireAdminRole('admin'), async (c) => {
   const db = await getDb()
 
   await db.delete(ekWebhooks).where(eq(ekWebhooks.id, id))
+  // Sem FK/cascade: o histórico ficaria inacessível (endpoint responde 404).
+  await db.delete(ekWebhookDeliveries).where(eq(ekWebhookDeliveries.webhookId, id))
   return c.json({ success: true, message: 'Webhook excluído com sucesso.' })
 })
 

@@ -7,6 +7,7 @@ import type {
   ApiKeyMetadata,
   TablePolicy,
   SecuritySettings,
+  AuditLogPage,
   WebhookInfo,
 } from '../types';
 
@@ -616,6 +617,23 @@ export async function fetchSecuritySettings(): Promise<SecuritySettings> {
     {
       errorMessage: 'Falha ao obter configurações de segurança.',
     }
+  );
+  return data;
+}
+
+export async function fetchAuditLogs(
+  params: { limit?: number; offset?: number; action?: string; entity?: string } = {}
+): Promise<AuditLogPage> {
+  const search = new URLSearchParams();
+  if (params.limit !== undefined) search.set('limit', String(params.limit));
+  if (params.offset !== undefined) search.set('offset', String(params.offset));
+  if (params.action) search.set('action', params.action);
+  if (params.entity) search.set('entity', params.entity);
+  const qs = search.toString();
+
+  const { data } = await apiRequest<AuditLogPage>(
+    `/api/v1/admin/audit-logs${qs ? `?${qs}` : ''}`,
+    { errorMessage: 'Falha ao carregar logs de auditoria.' }
   );
   return data;
 }

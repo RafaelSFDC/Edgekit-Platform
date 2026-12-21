@@ -11,16 +11,19 @@ import {
   Plus,
   Trash2,
   Lock,
+  ScrollText,
+  RefreshCw,
 } from 'lucide-react';
 import { useI18n } from '../i18n/context';
 import { usePlatformKeysQuery, usePublicConfigQuery } from '../hooks/api/use-auth';
-import { useSecuritySettingsQuery, useUpdateSecuritySettingsMutation } from '../hooks/api/use-security';
+import { useSecuritySettingsQuery, useUpdateSecuritySettingsMutation, useAuditLogsQuery } from '../hooks/api/use-security';
 import { PageLayout } from '../components/layout/PageLayout';
 import { PageHeader } from '@/components/ui/page-header';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
+import { QueryError } from '../components/common/QueryError';
 import { toast } from 'sonner';
 
 export const SettingsPage: React.FC = () => {
@@ -29,6 +32,13 @@ export const SettingsPage: React.FC = () => {
   const { data: publicConfig, isLoading: isLoadingPublicConfig } = usePublicConfigQuery();
   const { data: securitySettings, isError: isSecurityError } = useSecuritySettingsQuery();
   const updateSecurityMutation = useUpdateSecuritySettingsMutation();
+  const {
+    data: auditLogs,
+    isLoading: isAuditLoading,
+    isFetching: isAuditFetching,
+    isError: isAuditError,
+    refetch: refetchAuditLogs,
+  } = useAuditLogsQuery(25);
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -344,6 +354,65 @@ export const SettingsPage: React.FC = () => {
                 <span>{updateSecurityMutation.isPending ? t.settings.saving : t.settings.saveSecurity}</span>
               </Button>
             </div>
+          </CardContent>
+        </Card>
+
+        {/* Card: Trilha de auditoria */}
+        <Card>
+          <CardHeader>
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <ScrollText className="size-4 text-primary" />
+                <CardTitle className="text-base">{t.settings.auditTitle}</CardTitle>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => refetchAuditLogs()}
+                disabled={isAuditFetching}
+                className="text-xs gap-1.5 cursor-pointer"
+              >
+                <RefreshCw className={`size-3.5 ${isAuditFetching ? 'animate-spin' : ''}`} />
+                <span>{t.settings.auditRefresh}</span>
+              </Button>
+            </div>
+            <CardDescription className="text-xs">{t.settings.auditDescription}</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {isAuditError ? (
+              <QueryError onRetry={() => refetchAuditLogs()} />
+            ) : isAuditLoading ? (
+              <div className="py-6 text-center text-xs text-muted-foreground">
+                {t.settings.auditLoading}
+              </div>
+            ) : !auditLogs || auditLogs.logs.length === 0 ? (
+              <div className="py-6 text-center text-xs text-muted-foreground">
+                {t.settings.auditEmpty}
+              </div>
+            ) : (
+              <div className="divide-y divide-border/60 max-h-[360px] overflow-y-auto">
+                {auditLogs.logs.map((log) => (
+                  <div key={log.id} className="flex items-start justify-between gap-3 py-2 text-xs">
+                    <div className="min-w-0">
+                      <span className="font-mono text-[11px] text-foreground">{log.action}</span>
+                      <span className="text-muted-foreground">
+                        {' '}
+                        · {log.entity}
+                        {log.entityId ? `:${log.entityId}` : ''}
+                      </span>
+                      <div className="text-[10px] text-muted-foreground truncate">
+                        {log.actorType}
+                        {log.actorId ? ` (${log.actorId.slice(0, 8)})` : ''}
+                        {log.ipAddress ? ` · ${log.ipAddress}` : ''}
+                      </div>
+                    </div>
+                    <time className="text-[10px] text-muted-foreground shrink-0">
+                      {new Date(log.createdAt).toLocaleString()}
+                    </time>
+                  </div>
+                ))}
+              </div>
+            )}
           </CardContent>
         </Card>
 
